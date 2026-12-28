@@ -15,12 +15,26 @@ concurrency:
 
 jobs:
   # Tests the static program that is released, not a separate build.
-  linux-x86_64:
-    runs-on: ubuntu-24.04
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            blood: linux-x86_64
+            sha256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            blood: linux-arm64
+            sha256: 68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
-      BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz
-      BLOOD_SHA256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+      ARCH: ${{ matrix.arch }}
+      BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-${{ matrix.blood }}.tar.gz
+      BLOOD_SHA256: ${{ matrix.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -38,10 +52,20 @@ jobs:
         run: '"$HOME/.local/share/blood/0.0.25/blood" pkg fetch'
       - name: Build the static program
         run: |
-          make linux-x86_64
-          file icebase-linux-x86_64 | grep 'statically linked'
-          cp icebase-linux-x86_64 icebase
+          make "linux-$ARCH"
+          file "icebase-linux-$ARCH" | grep 'statically linked'
+          cp "icebase-linux-$ARCH" icebase
       - name: Gates
         run: xvfb-run -a make gates
       - name: The Java library on Java 8
+        if: matrix.arch == 'x86_64'
         run: make client-smoke SMOKE_JDK="$JAVA_HOME_8_X64"
+      # tools/release.py publishes these files, so a release is what was tested here.
+      - name: Keep the tested program
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icebase-linux-${{ matrix.arch }}
+          path: icebase-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 30

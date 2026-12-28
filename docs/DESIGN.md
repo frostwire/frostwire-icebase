@@ -89,7 +89,7 @@ the same core.
 
 ### Adding it
 
-One line in the build and one environment variable. The planned public release will use FrostWire's Maven repository. For now use the [local build](JAVA.md).
+One line in the build and one environment variable. The jars are in FrostWire's Maven repository, see the [Java guide](JAVA.md).
 
 ```groovy
 repositories { maven { url 'https://dl.frostwire.com/maven' } }

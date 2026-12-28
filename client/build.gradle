@@ -4,7 +4,8 @@ plugins {
 }
 
 group = 'com.frostwire'
-version = '1.1.0'
+// One version for the server and the jars.
+version = (file('../package.blood').text =~ /version: "([^"]+)"/)[0][1]
 allprojects {
     tasks.withType(Jar).configureEach { from(rootProject.file('../LICENSE')) { into 'META-INF' } }
 }

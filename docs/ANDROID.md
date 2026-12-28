@@ -1,13 +1,16 @@
 # Icebase for Android
 
 ```groovy
-implementation 'com.frostwire:icebase-android:1.1.0'
+repositories {
+    maven { url = 'https://dl.frostwire.com/maven'; content { includeGroup 'com.frostwire' } }
+}
+dependencies { implementation 'com.frostwire:icebase-android:1.1.0' }
 ```
 
-This is a local build. Run `make client` with SDK platform 36 in
-`ANDROID_HOME` or `~/Library/Android/sdk`. Use `client/build/repo` as a
-Maven repository. Without that platform the build skips Android and
-prints the reason. The plain Java 8 jar brings in the core. It needs
+The adapter is new: it is tested on emulated Android versions, not yet in a
+released application on real phones. To build it yourself run `make client`
+with SDK platform 36 in `ANDROID_HOME` or `~/Library/Android/sdk`. Without
+that platform the build skips Android and says so. The plain Java 8 jar brings in the core. It needs
 API 26 or later, no resources, Google services or lifecycle library.
 Declare only `android.permission.INTERNET` for Icebase.
 

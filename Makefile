@@ -1,7 +1,7 @@
 # Makefile of Icebase. `make` lists the targets. `make gates` is what CI runs, and every CI step is
 # one of these targets, so nobody has to remember the long compiler lines.
 .PHONY: help build run check lint test parity e2e gates fetch version linux linux-x86_64 linux-aarch64 \
-	client client-test client-smoke client-publish
+	client client-test client-smoke client-publish release release-test
 
 default: help
 
@@ -67,7 +67,14 @@ parity: build ## Same answers as the original PHP server (CASE="charts signin" f
 e2e: build ## The built program from the outside (E2E="settings install" for some)
 	@set -e; for t in $(E2E); do echo "tests/$$t.py"; python3 tests/$$t.py; done
 
-gates: check lint test parity e2e ## Everything that has to pass before a commit
+release-test: ## Tests of the release script, without network
+	python3 tests/release.py
+
+release: ## Plan the release of VERSION: GitHub, Maven, website, blog. GO=1 does the steps that are left
+	@test -n "$(VERSION)" || { echo "usage: make release VERSION=1.2.0 [GO=1]"; exit 1; }
+	python3 tools/release.py $(VERSION) $(if $(GO),--go)
+
+gates: check lint test parity e2e release-test ## Everything that has to pass before a commit
 # The Java library too, where there is a JDK.
 ifneq ($(shell javac -version 2>/dev/null || test -x "$(JAVA_HOME)/bin/javac" && echo yes),)
 gates: client-test
@@ -111,10 +118,11 @@ client-publish: ## Publish the Java library to a Maven repository (DEST=host:/pa
 client-test: build ## Tests and API documentation of the Java library
 	cd client && $(GRADLE) test javadoc
 
+VERSION_NOW = $(shell sed -n 's/^    version: "\(.*\)"/\1/p' package.blood)
 SMOKE := client/build/smoke
 client-smoke: client ## The jar on another JDK (SMOKE_JDK=/path/to/jdk8)
 	mkdir -p $(SMOKE)
-	"$(SMOKE_JDK)/bin/javac" -cp client/build/libs/icebase-client-1.1.0.jar -d $(SMOKE) client/src/smoke/Smoke.java
-	! "$(SMOKE_JDK)/bin/java" -Djava.awt.headless=true -cp client/build/libs/icebase-client-1.1.0.jar:$(SMOKE) Smoke 2>$(SMOKE)/log
+	"$(SMOKE_JDK)/bin/javac" -cp client/build/libs/icebase-client-$(VERSION_NOW).jar -d $(SMOKE) client/src/smoke/Smoke.java
+	! "$(SMOKE_JDK)/bin/java" -Djava.awt.headless=true -cp client/build/libs/icebase-client-$(VERSION_NOW).jar:$(SMOKE) Smoke 2>$(SMOKE)/log
 	grep '"exception_class":"java.lang.IllegalStateException"' $(SMOKE)/log
 	grep 'Exception in thread "main"' $(SMOKE)/log

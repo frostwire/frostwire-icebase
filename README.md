@@ -44,7 +44,8 @@ freezes on real people's computers. This version is a rewrite in [Blood](https:/
 
 Icebase replaces Crashlytics and release health. It has no push messages, no database, no screen or
 country statistics, and on purpose no way to count or follow people.
-There is no public download yet: for now you build it yourself.
+The Java library is in FrostWire's Maven repository. There is no download of the server yet: for now
+you build it yourself.
 
 ## Try it
 
@@ -56,7 +57,7 @@ make run
 ```
 
 It prints the address of the dashboard, the user `admin` and a password made for this checkout.
-Then point an app at it:
+Then add [the library](docs/JAVA.md) to an app and point it at the server:
 
 ```sh
 export ICEBASE_URL=http://127.0.0.1:8787 ICEBASE_APP=app
@@ -78,7 +79,7 @@ On the target server, run the matching program as root under systemd.
 Press Enter for one Java app and local access. Save the generated password
 and token when they appear. Sign in as **admin** at
 `http://127.0.0.1:8787/admin` on that server. Run `icebase doctor` to
-check the installation. The download address is still a placeholder.
+check the installation.
 
 ## Connect an app
 

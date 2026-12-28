@@ -1,8 +1,14 @@
 # Icebase for Java
 
-1. Add `implementation 'com.frostwire:icebase-client:1.1.0'` under Gradle's
-   `dependencies`. This version is local only. Run `make client` in the checkout
-   and point your build's Maven repository at `client/build/repo`.
+1. Add the library to your Gradle build:
+
+   ```groovy
+   repositories {
+       mavenCentral()
+       maven { url = 'https://dl.frostwire.com/maven'; content { includeGroup 'com.frostwire' } }
+   }
+   dependencies { implementation 'com.frostwire:icebase-client:1.1.0' }
+   ```
 2. Set `ICEBASE_URL=http://127.0.0.1:8787` for a local [server](INSTALL.md).
    Use HTTPS elsewhere. With the default server set `ICEBASE_APP=app` if
    your manifest or Spring settings supply another name.
@@ -16,7 +22,7 @@ For a web application, follow the server instructions below.
 
 ### First run
 
-1. Build the local jar and add the Gradle dependency above. Use the same
+1. Add the Gradle dependency above. Use the same
    jar for plain servlets, Spring Boot and the agent. Leave your container's
    existing servlet API in place.
 2. Register the application on Icebase with `kind = "server"`. With no

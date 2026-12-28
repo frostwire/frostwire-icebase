@@ -7,8 +7,8 @@ you do not have a domain yet.
 
 ## One command
 
-The release address is **not live yet**. The checked-in [installer](../install.sh)
-stops before downloading anything. For now, use a trusted local build on the
+There is **no server release yet**. Until the first one the [installer](../install.sh)
+finds nothing to download. For now, use a trusted local build on the
 server. From a checkout with the [build tools](INGESTION.md#static-linux-builds)
 installed, run
 
@@ -29,18 +29,17 @@ Press Enter for the defaults. Check the summary. Type `yes` to install.
 Any other answer except `y` cancels. Save the generated dashboard password
 and MCP token in a password manager. You see each only once.
 
-Once downloads are published, replace the example base address throughout
-this guide with the release address. The planned command is
+Once the first server release is out, the command is
 
 ```sh
-curl -fsSL https://example.com/icebase/install.sh | sh
+curl -fsSL https://github.com/frostwire/frostwire-icebase/releases/latest/download/install.sh | sh
 ```
 
 Expect a checksum confirmation and then the same questions. To accept every
 default without questions, for example from a script, run
 
 ```sh
-curl -fsSL https://example.com/icebase/install.sh | sh -s -- --yes
+curl -fsSL https://github.com/frostwire/frostwire-icebase/releases/latest/download/install.sh | sh -s -- --yes
 ```
 
 Setup prints the new credentials on standard output. Keep it out of logs,
@@ -53,7 +52,7 @@ Check the release location yourself. A checksum from the same site detects
 a damaged download but cannot authenticate the publisher independently.
 
 ```sh
-base=https://example.com/icebase
+base=https://github.com/frostwire/frostwire-icebase/releases/latest/download
 file=icebase-linux-$(uname -m)
 curl -fsSL "$base/$file" -o icebase
 curl -fsSL "$base/$file.sha256" -o checksum

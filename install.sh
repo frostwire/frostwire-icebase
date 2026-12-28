@@ -1,10 +1,6 @@
 #!/bin/sh
 set -eu
-base=https://example.com/icebase
-case "$base" in https://example.com/*)
-    echo "Icebase downloads are not published yet. Use the local build in docs/INSTALL.md." >&2
-    exit 1 ;;
-esac
+base=https://github.com/frostwire/frostwire-icebase/releases/latest/download
 arch=$(uname -m)
 case "$arch" in
     x86_64|aarch64) file=icebase-linux-$arch ;;
