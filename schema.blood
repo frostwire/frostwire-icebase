@@ -1,0 +1,128 @@
+namespace icebase
+
+fn reports_schema() -> bool needs { Native } {
+    if !exec(c"CREATE TABLE IF NOT EXISTS issues (
+            fingerprint TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK (status IN ('open', 'closed', 'ignored')),
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            occurrence_count INTEGER NOT NULL,
+            viewed_count INTEGER NOT NULL DEFAULT 0
+        )") { return false }
+    if !exec(c"CREATE TABLE IF NOT EXISTS reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            issue_fingerprint TEXT NOT NULL REFERENCES issues(fingerprint),
+            received_at TEXT NOT NULL,
+            report_type TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            app_version TEXT NOT NULL,
+            app_build TEXT NOT NULL,
+            os_family TEXT NOT NULL DEFAULT 'other' CHECK (os_family IN ('windows', 'macos', 'linux', 'other')),
+            payload_json TEXT NOT NULL
+        )") { return false }
+    if !upgrade_reports() { return false }
+    if !exec(c"CREATE INDEX IF NOT EXISTS reports_issue_idx ON reports(issue_fingerprint)") { return false }
+    if !exec(c"CREATE INDEX IF NOT EXISTS reports_received_at_idx ON reports(received_at)") { return false }
+    if !exec(c"CREATE INDEX IF NOT EXISTS reports_os_family_idx ON reports(os_family)") { return false }
+    if !exec(c"CREATE INDEX IF NOT EXISTS reports_product_idx ON reports(platform, app_build, os_family, issue_fingerprint)") { return false }
+    true
+}
+
+fn metrics_schema() -> bool needs { Native } {
+    if !exec(c"CREATE TABLE IF NOT EXISTS session_hours (
+            hour TEXT NOT NULL,
+            session_hash TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            app_version TEXT NOT NULL,
+            app_build TEXT NOT NULL,
+            crashed INTEGER NOT NULL CHECK (crashed IN (0, 1)),
+            stall_known INTEGER NOT NULL DEFAULT 0 CHECK (stall_known IN (0, 1)),
+            stalled INTEGER NOT NULL DEFAULT 0 CHECK (stalled IN (0, 1)),
+            PRIMARY KEY (hour, session_hash)
+        ) WITHOUT ROWID") { return false }
+    if !exec(c"CREATE TABLE IF NOT EXISTS release_metrics (
+            period TEXT NOT NULL CHECK (period IN ('hour', 'day')),
+            bucket TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            app_version TEXT NOT NULL,
+            app_build TEXT NOT NULL,
+            sessions INTEGER NOT NULL,
+            crashed_sessions INTEGER NOT NULL,
+            stall_known_sessions INTEGER NOT NULL DEFAULT 0,
+            stalled_sessions INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (period, bucket, platform, app_build, app_version)
+        ) WITHOUT ROWID") { return false }
+    if !exec(c"CREATE TABLE IF NOT EXISTS rolled_up (
+            period TEXT NOT NULL,
+            bucket TEXT NOT NULL,
+            PRIMARY KEY (period, bucket)
+        ) WITHOUT ROWID") { return false }
+    upgrade_metrics()
+}
+
+fn column(table: str, name: str) -> i64 needs { Native } {
+    run(c"SELECT count(*) FROM pragma_table_info(?1) WHERE name=?2", [table.clone(), name.clone()])
+}
+
+fn add_column(table: str, name: str, sql: std.ffi.CStr) -> bool needs { Native } {
+    match column(table, name) {
+        0 => exec(sql)
+        1 => true
+        _ => false
+    }
+}
+
+fn upgrade_metrics() -> bool needs { Native } {
+    add_column("session_hours", "stall_known", c"ALTER TABLE session_hours ADD COLUMN stall_known INTEGER NOT NULL DEFAULT 0 CHECK(stall_known IN (0,1))")
+    && add_column("session_hours", "stalled", c"ALTER TABLE session_hours ADD COLUMN stalled INTEGER NOT NULL DEFAULT 0 CHECK(stalled IN (0,1))")
+    && add_column("release_metrics", "stall_known_sessions", c"ALTER TABLE release_metrics ADD COLUMN stall_known_sessions INTEGER NOT NULL DEFAULT 0")
+    && add_column("release_metrics", "stalled_sessions", c"ALTER TABLE release_metrics ADD COLUMN stalled_sessions INTEGER NOT NULL DEFAULT 0")
+}
+
+fn upgrade_reports() -> bool needs { Native } {
+    if !add_column("issues", "viewed_count", c"ALTER TABLE issues ADD COLUMN viewed_count INTEGER NOT NULL DEFAULT 0") { return false }
+    if column("reports", "os_family") == 1 { return true }
+    exec(c"ALTER TABLE reports ADD COLUMN os_family TEXT NOT NULL DEFAULT 'other'
+          CHECK(os_family IN ('windows','macos','linux','other'))")
+    && exec(c"UPDATE reports SET os_family=icebase_os(json_extract(payload_json,'$.os_name')) WHERE json_valid(payload_json)")
+}
+
+fn live_schema() -> bool needs { Native } {
+    exec(c"PRAGMA max_page_count=8192")
+    && exec(c"CREATE TABLE active(product TEXT, hash TEXT, seen INTEGER, PRIMARY KEY(product,hash)) WITHOUT ROWID")
+    && exec(c"CREATE INDEX by_time ON active(seen)")
+    && exec(c"CREATE TABLE recent(state TEXT PRIMARY KEY, expiry INTEGER) WITHOUT ROWID")
+    && exec(c"CREATE INDEX by_expiry ON recent(expiry)")
+}
+
+const REPORTS: i32 = 0
+const METRICS: i32 = 1
+const LIVE: i32 = 2
+
+fn data_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("ICEBASE_DATA_DIR") ?? "."
+}
+
+fn available() -> bool needs { Native, std.sys.Env } {
+    provide { std.mem.Arena } {
+        Native.available(std.ffi.CStr.from_str(data_dir()) ?? c"") == 1
+    }
+}
+
+fn database(slot: i32) -> bool needs { Native, std.sys.Env } {
+    let path = if slot == LIVE { "." } else { data_dir() }
+    let state = provide { std.mem.Arena } {
+        Native.select(slot, std.ffi.CStr.from_str(path) ?? c"")
+    }
+    if state != 1 { return state == 0 }
+    let ok = exec(c"PRAGMA temp_store=MEMORY") && exec(c"PRAGMA foreign_keys=ON")
+        && (slot == LIVE || (exec(c"PRAGMA page_size=4096") && exec(c"PRAGMA auto_vacuum=NONE") && exec(c"PRAGMA journal_mode=DELETE")))
+        && exec(c"BEGIN IMMEDIATE") && match slot {
+            REPORTS => reports_schema()
+            METRICS => metrics_schema()
+            _ => live_schema()
+        }
+    if ok && exec(c"COMMIT") { return true }
+    Native.discard()
+    false
+}

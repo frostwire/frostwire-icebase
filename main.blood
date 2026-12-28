@@ -1,0 +1,56 @@
+namespace icebase
+
+@derive(std.Json)
+pub struct Problem { error: str }
+
+@derive(std.Json, Copy)
+pub struct Accepted { accepted: bool }
+
+fn problem(status: u16, code: str) -> http.Response {
+    http.Response.json(status, Problem { error: code.clone() })
+}
+
+fn ingest(req: http.Request, now: i64) -> http.Response needs { Native, std.sys.Env } {
+    let path = std.text.from_utf8_slice(req.path()) ?? ""
+    let presence = path == "/presence.php"
+    if !presence && path != "/" { return http.Response.empty(404) }
+    let raw = req.body_bytes()
+    let oversized = !presence && raw.len > 65536
+    if oversized && req.header("Content-Length") is .Some(_) { return problem(413, "request_too_large") }
+    let header = req.header("Content-Type") ?? ""
+    let media = split_first(header, ";")
+    let json = std.text.ascii_lower_str(media.before.trim()) == "application/json"
+    if req.method() != .Post || (presence && !json) { return problem(405, "method_not_allowed") }
+    if !json { return problem(415, "unsupported_media_type") }
+    if oversized { return problem(413, "request_too_large") }
+    let body = parse_body(raw, if presence { 3 } else { 7 })
+    if presence {
+        if !valid_presence(body) { return problem(400, "invalid_presence") }
+        if heartbeat(body, now) { return http.Response.json(200, Accepted { accepted: true }) }
+    } else {
+        if !valid_report(body) { return problem(400, "invalid_report") }
+        if dropped(body) || save(body, now) { return http.Response.json(202, Accepted { accepted: true }) }
+    }
+    problem(503, "temporarily_unavailable")
+}
+
+layer App.Icebase: http.App needs { Native, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Post, "/", 0)?
+        b.add(.Post, "/presence.php", 1)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        ingest(req, now_seconds()).with_header("Cache-Control", "no-store")
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, Native, App.Icebase } {
+        let port = std.num.parse_u16(std.sys.Env.var("ICEBASE_PORT") ?? "8787") ?? 0u16
+        if port == 0 { return 1 }
+        let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
+        http.serve_with(port, options, { _ => .Continue })?
+        0
+    }
+}

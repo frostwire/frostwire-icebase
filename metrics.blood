@@ -1,0 +1,51 @@
+namespace icebase
+
+// Group directly from sessions so a day counts a session only once per release.
+fn close_period(period: str, cutoff: str) -> bool needs { Native } {
+    run(c"INSERT OR REPLACE INTO release_metrics(period,bucket,platform,app_version,app_build,
+            sessions,crashed_sessions,stall_known_sessions,stalled_sessions)
+        SELECT ?1,substr(hour,1,length(?2)),platform,app_version,app_build,
+            count(DISTINCT session_hash),
+            count(DISTINCT CASE WHEN crashed THEN session_hash END),
+            count(DISTINCT CASE WHEN stall_known THEN session_hash END),
+            count(DISTINCT CASE WHEN stalled THEN session_hash END)
+        FROM session_hours WHERE hour < ?2 AND NOT EXISTS
+            (SELECT 1 FROM rolled_up WHERE period=?1 AND bucket=substr(hour,1,length(?2)))
+        GROUP BY 2,3,4,5", [period.clone(), cutoff.clone()]) >= 0
+    && run(c"INSERT OR IGNORE INTO rolled_up(period,bucket)
+        SELECT DISTINCT ?1,substr(hour,1,length(?2)) FROM session_hours WHERE hour < ?2",
+        [period.clone(), cutoff.clone()]) >= 0
+}
+
+fn roll_up(now: i64) -> bool needs { Native } {
+    let settled = stamp(now - 300)
+    let yesterday = stamp(now - 86700)
+    if !exec(c"BEGIN IMMEDIATE") { return false }
+    finish(close_period("hour", settled[0..13]) && close_period("day", settled[0..10])
+        && run(c"DELETE FROM session_hours WHERE hour < ?1", [yesterday[0..10].clone()]) >= 0)
+}
+
+fn record(r: std.json.Value, now: i64, hash: str, platform: str) -> bool needs { Native, std.sys.Env } {
+    let hour = stamp(now)[0..13].clone()
+    let crash = if number(r, "crash_reports") > 0 { "1" } else { "0" }
+    let known = if has(r, "stall_reports") { "1" } else { "0" }
+    let stalled = if number(r, "stall_reports") > 0 { "1" } else { "0" }
+    // Claims precede disk access, even when the subsequent write fails.
+    if run(c"DELETE FROM recent WHERE expiry <= ?1", ["$now"]) < 0 { return false }
+    let expires = "${now+7200}"
+    let fresh = run(c"INSERT OR IGNORE INTO recent VALUES(?1,?2)", ["$hour|$hash|$crash$known$stalled", expires.clone()])
+    let due = run(c"INSERT OR IGNORE INTO recent VALUES(?1,?2)", [hour.clone(), expires])
+    if fresh < 0 || due < 0 { return false }
+    if fresh == 0 && due == 0 { return true }
+    if !database(METRICS) { return false }
+    if fresh == 1 {
+        let version = field(r, "app_version").as_str() ?? "unknown"
+        let build = field(r, "app_build").as_str() ?? "unknown"
+        if run(c"INSERT INTO session_hours(hour,session_hash,platform,app_version,app_build,crashed,stall_known,stalled)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(hour,session_hash) DO UPDATE SET
+            crashed=max(crashed,excluded.crashed),stall_known=max(stall_known,excluded.stall_known),
+            stalled=max(stalled,excluded.stalled)",
+            [hour, hash.clone(), platform.clone(), version, build, crash, known, stalled]) < 0 { return false }
+    }
+    due == 0 || roll_up(now)
+}

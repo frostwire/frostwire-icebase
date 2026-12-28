@@ -1,0 +1,109 @@
+namespace icebase
+
+// Check depth before constructing a recursive DOM, including overwritten values.
+fn parse_body(raw: [u8], limit: u64) -> std.json.Value {
+    let depth = 0u64
+    let quoted = false
+    let escaped = false
+    for b in raw {
+        if escaped { escaped = false }
+        else if quoted && b == 92 { escaped = true }
+        else if b == 34 { quoted = !quoted }
+        else if !quoted {
+            if b == 91 || b == 123 {
+                depth += 1
+                if depth > limit { return .Null }
+            } else if b == 93 || b == 125 {
+                if depth == 0 { return .Null }
+                depth -= 1
+            }
+        }
+    }
+    let doc = std.json.Value.parse_bytes(raw) ?? std.json.Value.Null
+    normalize(doc)
+}
+
+// PHP keeps the first position and last value. Numeric lists include {}.
+fn normalize(v: std.json.Value) -> std.json.Value {
+    if v is .Object { keys, values } {
+        let names = std.buf.new<str>()
+        let fields = std.buf.new<std.json.Value>()
+        let list = true
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            let pos = 0u64
+            while pos < names.len() && names.get(pos) != k { pos += 1 }
+            let child = normalize(values.get(i))
+            if pos < names.len() { fields.set(pos, move child) }
+            else {
+                if pos >= 64 { return .Null }
+                if k != "$pos" { list = false }
+                names.push(k.clone())
+                fields.push(move child)
+            }
+        }
+        if list { return .List { items: move fields } }
+        return .Object { keys: move names, values: move fields }
+    }
+    if v is .List { items } {
+        if items.len() > 64 { return .Null }
+        let out = std.buf.new<std.json.Value>()
+        for i in 0..items.len() { out.push(normalize(items.get(i))) }
+        return .List { items: move out }
+    }
+    if v is .Number { value } {
+        if value.text == "-0" { return std.json.Value.from_i64(0) }
+    }
+    v.clone()
+}
+
+fn field(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
+fn has(v: std.json.Value, key: str) -> bool { v.get_view(key) is .Some(_) }
+fn string(v: std.json.Value, key: str) -> str { field(v, key).as_str() ?? "" }
+fn number(v: std.json.Value, key: str) -> i64 { field(v, key).as_i64() ?? -3i64 }
+fn between(v: std.json.Value, low: i64, high: i64) -> bool {
+    if v.as_i64() is .Some(n) { return n >= low && n <= high }
+    false
+}
+
+fn elements(v: std.json.Value) -> buf<std.json.Value> {
+    match v {
+        .Object { values, .. } => values.clone()
+        .List { items } => items.clone()
+        _ => std.buf.new<std.json.Value>()
+    }
+}
+
+// Only keyed JVM stacks can have non-ASCII member names.
+fn encode_field(v: std.json.Value) -> str {
+    if v is .Object { keys, values } {
+        let out = std.bytes.Bytes.new()
+        out.push_str("{")
+        for i in 0..keys.len() {
+            if i > 0 { out.push_str(",") }
+            std.json.push_str_with(mut out, keys.get(i), std.json.PutStrOptions { escape_non_ascii: true })
+            out.push_str(":")
+            out.push_str(values.get(i).encode())
+        }
+        out.push_str("}")
+        return out.to_str() ?? ""
+    }
+    v.encode()
+}
+
+fn payload(v: std.json.Value) -> str {
+    let out = "{"
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if k != "report_nonce" {
+                if out.len() > 1 { out.push(",") }
+                out.push(std.json.encode(k))
+                out.push(":")
+                out.push(encode_field(values.get(i)))
+            }
+        }
+    }
+    out.push("}")
+    out
+}

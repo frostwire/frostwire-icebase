@@ -7,7 +7,7 @@ issues, shows them on a dashboard, and gives them to coding agents through MCP.
 It already works for FrostWire, written in PHP. This project is the rewrite in
 [Blood](https://github.com/anomalyco/blood), for every Java developer.
 
-Status: design. No server code exists yet.
+Status: [report and presence ingestion](INGESTION.md) is implemented. The rest is planned.
 
 ## Goals
 

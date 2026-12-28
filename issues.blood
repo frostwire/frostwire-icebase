@@ -1,0 +1,51 @@
+namespace icebase
+
+fn own_function(r: std.json.Value) -> str {
+    for f in elements(field(r, "stack_frames")).view_of() {
+        let symbol = string(f, "function")
+        let name = symbol.strip_prefix("<") ?? symbol.clone()
+        if name.starts_with("frostwire::") && !name.starts_with("frostwire::reports::") { return symbol }
+    }
+    ""
+}
+
+fn fingerprint_input(r: std.json.Value) -> str {
+    let kind = string(r, "report_type")
+    let platform = string(r, "platform")
+    let key = "$kind|$platform|"
+    if platform == "cli" {
+        if kind == "stall" {
+            return "${key}${string(r,"process")}|${string(r,"operation")}"
+        }
+        let path = string(r, "panic_file")
+        key.push("${string(r,"panic_kind")}|$path:${number(r,"panic_line")}")
+        if !path.starts_with("src/") { key.push("|${own_function(r)}") }
+        return key
+    }
+    let event = string(r, "violation_class")
+    if event.starts_with("process-stall:") { return "${key}process-stall:|${string(r,"app_build")}" }
+    key.push(if kind == "crash" { string(r, "exception_class") } else { event.clone() })
+    for f in elements(field(r, "stack_frames")).view_of() {
+        key.push("|${string(f,"class")}::${string(f,"method")}:${number(f,"line")}")
+    }
+    key
+}
+
+fn save(r: std.json.Value, now: i64) -> bool needs { Native, std.sys.Env } {
+    let fp = hash_hex(fingerprint_input(r), b"")
+    if fp == "" || !database(REPORTS) || !exec(c"BEGIN IMMEDIATE") { return false }
+    let status = if tags(string(r, "violation_class")).ignored { "ignored" } else { "open" }
+    let at = stamp(now)
+    let build = string(r, "app_build")
+    let changed = run(c"INSERT INTO issues(fingerprint,status,first_seen_at,last_seen_at,occurrence_count)
+        VALUES(?1,?2,?3,?3,1) ON CONFLICT(fingerprint) DO UPDATE SET
+        last_seen_at=?3, occurrence_count=occurrence_count+1,
+        status=CASE WHEN status='closed' AND ?4 NOT GLOB '*[^0-9]*'
+          AND CAST(?4 AS INTEGER) > coalesce((SELECT max(CAST(app_build AS INTEGER))
+            FROM reports WHERE issue_fingerprint=?1),-1)
+          THEN 'open' ELSE status END", [fp.clone(), status, at.clone(), build.clone()])
+    finish(changed == 1 && run(c"INSERT INTO reports(issue_fingerprint,received_at,report_type,
+        platform,app_version,app_build,os_family,payload_json)
+        VALUES(?1,?2,?3,?4,?5,?6,icebase_os(?7),?8)",
+        [fp, at, string(r, "report_type"), string(r, "platform"), string(r, "app_version"), build, string(r, "os_name"), payload(r)]) == 1)
+}

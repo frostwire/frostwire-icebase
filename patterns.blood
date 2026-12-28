@@ -1,0 +1,77 @@
+namespace icebase
+
+fn one(s: str, words: str) -> bool {
+    for word in std.text.split(words, " ") { if s == word { return true } }
+    false
+}
+
+fn product(s: str) -> bool { one(s, "desktop android cli") }
+
+fn fits(s: str, max: u64, chars: str) -> bool {
+    if s.len() == 0 || s.len() > max { return false }
+    let allowed = std.bytes.ByteSet.of(std.bytes.of_str(chars))
+    allowed.find_first_not(std.bytes.of_str(s), 0) is .None
+}
+
+const DIGITS: str = "0123456789"
+const LOWER: str = "abcdefghijklmnopqrstuvwxyz"
+const WORD: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+
+fn hex_id(s: str) -> bool { s.len() == 32 && fits(s, 32, "0123456789abcdef") }
+
+fn printable(s: str, max: u64) -> bool {
+    if s.len() == 0 || s.len() > max { return false }
+    for b in std.bytes.of_str(s) { if b < 32 || b > 126 { return false } }
+    true
+}
+
+fn begins(s: str, chars: str) -> bool {
+    if s.len() == 0 { return false }
+    std.bytes.find_byte_opt(std.bytes.of_str(chars), s.byte(0)) is .Some(_)
+}
+
+fn identifier(s: str, dots: bool) -> bool {
+    let extra = if dots { "." } else { "" }
+    begins(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$$") && fits(s, 65536, "$WORD$$$extra")
+}
+
+fn binary_name(s: str) -> bool {
+    if s.len() > 200 { return false }
+    for part in std.text.split(s.replace("/", "."), ".") {
+        if !identifier(part, false) { return false }
+    }
+    true
+}
+
+fn source_file(s: str) -> bool {
+    if s.len() > 160 || !s.ends_with(".rs") || s.contains("..") { return false }
+    let parts = std.text.split(s, "/")
+    if parts.len() > 13 { return false }
+    for part in parts {
+        if !begins(part, WORD) || !fits(part, 160, "$WORD.+-") { return false }
+    }
+    true
+}
+
+struct Tagged { prefix: str, rest: str, ignored: bool }
+
+fn tags(s: str) -> Tagged {
+    let rest = s.clone()
+    let prefix = ""
+    let ignored = false
+    while rest.len() <= 200 {
+        if rest.contains(":") {
+            let pair = split_first(rest, ":")
+            let tag = pair.before
+            if !begins(tag, LOWER) || !fits(tag, 32, "$LOWER$DIGITS-") { break }
+            if tag == "render-queue" { ignored = true }
+            prefix.push("$tag: ")
+            rest = pair.after
+        } else { break }
+    }
+    Tagged { prefix, rest, ignored: ignored && !s.starts_with("process-stall:") }
+}
+
+fn split_first(s: str, sep: str) -> std.text.Pair {
+    s.split_once(sep) ?? std.text.Pair { before: s.clone(), after: "" }
+}

@@ -1,0 +1,37 @@
+namespace icebase
+
+fn now_seconds() -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let wall = std.sys.Clock.wall().ns / 1000000000
+    if std.sys.Env.var("ICEBASE_CLOCK_FILE") is .Some(path) {
+        try {
+            let data = std.sys.Fs.read_regular_bounded(path, 32)?
+            let seconds = std.num.parse_i64(data.to_str()?.trim())?
+            if seconds >= 0 && seconds <= 9223372036 { return seconds }
+        } catch {
+            std.sys.IoError { .. } => return wall
+            std.Malformed { .. } => return wall
+            std.Overflow { .. } => return wall
+        }
+    }
+    wall
+}
+
+fn stamp(now: i64) -> str {
+    std.time.format_rfc3339(std.time.Timestamp { ns: now * 1000000000 })
+}
+
+fn secret(name: str) -> Vec<u8> needs { std.sys.Env } {
+    let encoded = std.sys.Env.var(name) ?? ""
+    if encoded.len() > 5464 { return [] }
+    std.enc.base64_decode_vec(std.bytes.of_str(encoded), .Standard) ?? Vec.new<u8>()
+}
+
+fn admin_verifier() -> str needs { std.sys.Env } {
+    let value = std.text.from_utf8(secret("ICEBASE_ADMIN_PASSWORD_HASH")) ?? ""
+    if value.len() == 60 && value.starts_with("$$2") { value } else { "" }
+}
+
+fn mcp_digest() -> str needs { std.sys.Env } {
+    let value = std.sys.Env.var("ICEBASE_MCP_TOKEN_SHA256") ?? ""
+    if value.len() == 64 && fits(value, 64, "0123456789abcdef") { value } else { "" }
+}

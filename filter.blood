@@ -1,0 +1,40 @@
+namespace icebase
+
+fn prefixed(s: str, words: str) -> bool {
+    for prefix in words.split(" ") { if s.starts_with(prefix) { return true } }
+    false
+}
+
+const REPORTER: str = "com.frostwire.util.StrictEdtMode"
+
+fn dispatch(cls: str) -> bool {
+    cls.starts_with(REPORTER) || prefixed(cls, "java.awt.EventQueue java.awt.EventDispatchThread java.awt.event.InvocationEvent")
+}
+
+// Frame names cannot contain spaces. A leading delimiter anchors suffix matches.
+fn dropped(r: std.json.Value) -> bool {
+    if string(r, "platform") != "desktop" || string(r, "report_type") != "strictmode" { return false }
+    let segment = ""
+    for frame in elements(field(r, "stack_frames")).view_of() {
+        let cls = string(frame, "class")
+        if dispatch(cls) { break }
+        if !prefixed(cls, "java. javax. sun. jdk.") { return false }
+        segment.push(" $cls.${string(frame,"method")}")
+    }
+    let cursor = "sun.awt.GlobalCursorManager._updateCursor sun.awt.GlobalCursorManager$$NativeUpdater.run"
+    let component = "java.awt.Component.dispatchEventImpl java.awt.Container.dispatchEventImpl"
+    let send = "java.awt.Component.dispatchEvent"
+    let window = "java.awt.Window.dispatchEventImpl $send"
+    let mouse = "java.awt.LightweightDispatcher.processMouseEvent java.awt.LightweightDispatcher.dispatchEvent java.awt.Container.dispatchEventImpl $window"
+    let input = "sun.awt.im.InputContext.dispatchEvent sun.awt.im.InputMethodContext.dispatchEvent"
+    let focus = "$input $component $send java.awt.KeyboardFocusManager.redispatchEvent"
+    let keyboard = "java.awt.DefaultKeyboardFocusManager.typeAheadAssertions java.awt.DefaultKeyboardFocusManager.dispatchEvent"
+    segment == " sun.awt.windows.WGlobalCursorManager.findHeavyweightUnderCursor $cursor"
+    || segment == " sun.awt.windows.WGlobalCursorManager.setCursor $cursor"
+    || segment == " sun.awt.windows.WComponentPeer.beginValidate java.awt.Container.validate $window"
+    || segment == " sun.awt.windows.WInputMethod.openCandidateWindow sun.awt.windows.WInputMethod$$1.run"
+    || segment == " sun.awt.windows.WToolkit.showTouchKeyboard sun.awt.windows.WToolkit.showOrHideTouchKeyboard $component $send java.awt.LightweightDispatcher.retargetMouseEvent $mouse"
+    || segment.ends_with(" sun.awt.windows.WInputMethod.getNativeLocale sun.awt.windows.WInputMethod.getLocale sun.awt.windows.WInputMethod.deactivate sun.awt.im.InputContext.deactivateInputMethod sun.awt.im.InputContext.focusLost $focus $keyboard $component $send")
+    || segment.ends_with(" sun.awt.windows.WInputMethod.handleNativeIMEEvent sun.awt.windows.WInputMethod.dispatchEvent $focus java.awt.DefaultKeyboardFocusManager.dispatchKeyEvent java.awt.DefaultKeyboardFocusManager.preDispatchKeyEvent $keyboard $component $window")
+    || segment.ends_with(" sun.lwawt.macosx.CInputMethodDescriptor.nativeGetAvailableLocales sun.lwawt.macosx.CInputMethodDescriptor.getAvailableLocalesInternal sun.lwawt.macosx.CInputMethod.setLocale sun.lwawt.macosx.CInputMethod.setLocale sun.awt.im.InputContext.getInputMethodInstance sun.awt.im.InputContext.getInputMethod $input $component $send java.awt.LightweightDispatcher.retargetMouseEvent java.awt.LightweightDispatcher.retargetMouseEnterExit java.awt.LightweightDispatcher.trackMouseEnterExit $mouse")
+}

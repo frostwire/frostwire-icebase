@@ -1,0 +1,140 @@
+namespace icebase
+
+fn groups(v: std.json.Value, cpu: bool) -> bool {
+    if !v.is_array() || v.len() > (if cpu { 5u64 } else { 8u64 }) { return false }
+    for g in elements(v).view_of() {
+        if !fits(string(g, "name"), 40, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_.$$-") { return false }
+        if cpu {
+            if g is .Object { keys, .. } {
+                if keys.len() != 2 || keys.get(0) != "name" || !between(field(g, "cpu_ms"), 0, 14745600000) { return false }
+            } else { return false }
+        } else {
+            if !between(field(g, "count"), 1, 1000000) { return false }
+            if has(g, "alloc_mb") {
+                if g.len() != 3 || number(g, "alloc_mb") < 0 { return false }
+            } else if g.len() != 2 { return false }
+        }
+    }
+    true
+}
+
+fn frames(v: std.json.Value, cli: bool) -> bool {
+    if !v.is_array() && (cli || !v.is_object()) { return false }
+    if v.len() > 64 { return false }
+    for f in elements(v).view_of() {
+        if cli {
+            if f.len() != 1 || !fits(string(f, "function"), 300, "$WORD:<>{}#&*(),;=[]'$$.+ -") { return false }
+        } else {
+            let method = string(f, "method")
+            if f.len() != 3 || !identifier(string(f, "class"), true) || number(f, "line") < -2 { return false }
+            if !one(method, "<init> <clinit>") && !identifier(method, false) { return false }
+        }
+    }
+    true
+}
+
+fn cli_field(k: str, v: std.json.Value, crash: bool) -> bool {
+    let s = v.as_str() ?? ""
+    match k {
+        "app_version" | "os_version" | "libtorrent_version" | "i2p_version" => fits(s, 32, "$WORD.+-")
+        "app_build" => fits(s, 9, DIGITS)
+        "os_name" => one(s, "windows macos linux other")
+        "os_arch" => fits(s, 32, "$LOWER${DIGITS}_")
+        "process" => one(s, "engine command")
+        "cpu_count" => between(v, 1, 65536)
+        "operation" => !crash && begins(s, LOWER) && fits(s, 48, "$LOWER${DIGITS}_.-")
+        "stalled_ms" => !crash && between(v, 1, 86400000)
+        "panic_file" => crash && source_file(s)
+        "panic_line" => crash && between(v, 0, 10000000)
+        "panic_kind" => crash && one(s, "unwrap_none unwrap_err index_out_of_bounds slice char_boundary overflow divide_by_zero borrow assertion unreachable thread other")
+        _ => false
+    }
+}
+
+fn java_field(r: std.json.Value, k: str, v: std.json.Value, kind: str) -> bool {
+    let s = v.as_str() ?? ""
+    let crash = kind == "crash"
+    let strict = kind == "strictmode"
+    match k {
+        "app_version" | "app_build" | "os_arch" | "telluride_build" => printable(s, 32)
+        "os_name" | "os_version" | "runtime_version" | "jre_version" | "java_vendor" | "jlibtorrent_version" => printable(s, 64)
+        "cpu_count" => printable(s, 8)
+        "max_memory_mb" => printable(s, 16)
+        "text_warmup_failure" => printable(s, 800)
+        "memory_bucket" => one(s, "lt_128m 128_512m 512m_2g gte_2g")
+        "thread_count" | "thread_peak" => between(v, 0, 1000000)
+        "heap_used_mb" | "thread_stack_mb" => between(v, 0, 1048576)
+        "thread_groups" => groups(v, false)
+        "warmup_done" | "performance_mode_auto" => v.is_bool()
+        "warmup_ms" => between(v, 0, 86400000)
+        "performance_mode" => one(s, "full lite")
+        "missed_heartbeats" => kind == "watchdog" && between(v, 1, 100)
+        "exception_class" | "cause_class" => crash && printable(s, 200)
+        "cause_frames" => crash && frames(v, false)
+        "missing_class" => crash && binary_name(s) && one(tags(string(r, "exception_class")).rest, "java.lang.NoClassDefFoundError java.lang.ClassNotFoundException")
+        "oom_kind" | "local_index_torrents" | "local_index_files_json_bytes" => {
+            if !crash || tags(string(r, "exception_class")).rest != "java.lang.OutOfMemoryError" { return false }
+            if k == "oom_kind" { return one(s, "heap gc_overhead metaspace compressed_class native_thread direct_buffer array_size other") }
+            string(r, "platform") == "desktop" && between(v, 0, if k == "local_index_torrents" { 100000000 } else { 1099511627776 })
+        }
+        "violation_class" => strict && printable(s, 200)
+        "violation_count" => strict && between(v, 1, 1000)
+        "gc_count" => strict && between(v, 0, 1000000)
+        "gc_window_ms" => strict && between(v, 1, 3600000)
+        "gc_time_ms" => strict && between(v, 0, number(r, "gc_window_ms"))
+        "edt_cpu_ms" => strict && between(v, 0, 3600000)
+        "process_cpu_ms" => strict && between(v, 0, 14745600000)
+        "system_cpu_pct" => strict && between(v, 0, 100)
+        "phys_free_mb" => strict && between(v, 0, 1099511627776)
+        "cpu_threads" => strict && groups(v, true)
+        _ => false
+    }
+}
+
+fn required(r: std.json.Value, names: str) -> bool {
+    for k in std.text.split(names, " ") { if !has(r, k) { return false } }
+    true
+}
+
+fn valid_report(r: std.json.Value) -> bool {
+    let kind = string(r, "report_type")
+    let platform = string(r, "platform")
+    let cli = platform == "cli"
+    if !product(platform) || !required(r, "schema_version app_version app_build report_nonce") { return false }
+    if cli {
+        if !required(r, "process os_name os_arch") { return false }
+        if kind == "stall" {
+            if !required(r, "stalled_ms operation") { return false }
+        } else if kind != "crash" || !required(r, "panic_kind panic_file panic_line stack_frames") { return false }
+    } else {
+        if !required(r, "os_version runtime_version memory_bucket") { return false }
+        let complete = match kind {
+            "watchdog" => has(r, "missed_heartbeats")
+            "crash" => required(r, "exception_class stack_frames")
+            "strictmode" => required(r, "violation_class violation_count")
+            _ => false
+        }
+        if !complete || has(r, "cause_class") != has(r, "cause_frames")
+            || has(r, "warmup_done") != has(r, "warmup_ms")
+            || has(r, "performance_mode") != has(r, "performance_mode_auto")
+            || has(r, "gc_count") != has(r, "gc_time_ms")
+            || has(r, "gc_count") != has(r, "gc_window_ms") { return false }
+    }
+    if r is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            let v = values.get(i)
+            let ok = match k {
+                "schema_version" => between(v, 1, 1)
+                "report_type" | "platform" => true
+                "report_nonce" => hex_id(v.as_str() ?? "")
+                "uptime_s" => between(v, 0, 315360000)
+                "stack_frames" => one(kind, "strictmode crash") && frames(v, cli)
+                _ => if cli { cli_field(k, v, kind == "crash") } else { java_field(r, k, v, kind) }
+            }
+            if !ok { return false }
+        }
+        return true
+    }
+    false
+}

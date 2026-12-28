@@ -1,0 +1,122 @@
+namespace icebase
+
+// Only ASCII survives cleaning, so the display limit is also a byte limit.
+fn clean_title(s: str) -> str {
+    let out = ""
+    let space = false
+    for b in std.bytes.of_str(s) {
+        if std.text.is_ascii_alnum(b) || std.bytes.find_byte_opt(b"_$$.#:,()-", b) is .Some(_) {
+            if space && out.len() > 0 { out.push(" ") }
+            space = false
+            if b < 128 { out.push_byte(b) }
+            if out.len() > 100 { return "${out[0..97].trim_end()}..." }
+        } else { space = true }
+    }
+    if out == "" { "Untitled report" } else { out }
+}
+
+fn last_part(s: str, sep: str) -> str {
+    let p = s.rsplit_once(sep) ?? std.text.Pair { before: "", after: s.clone() }
+    p.after
+}
+
+fn simple(cls: str) -> str {
+    let base = split_first(last_part(cls, "."), "$$$$").before
+    let result = ""
+    let first = true
+    for part in base.split("$$") {
+        if first || !fits(part, 65536, DIGITS) { result = part.clone() }
+        first = false
+    }
+    if result == "" { cls.clone() } else { result }
+}
+
+fn method_name(s: str) -> str {
+    if s == "<init>" { return "new" }
+    if s == "<clinit>" { return "static" }
+    if s.starts_with("lambda$$") {
+        let body = s.strip_prefix("lambda$$") ?? ""
+        let pair = body.rsplit_once("$$") ?? std.text.Pair { before: "", after: "" }
+        if pair.before != "" && fits(pair.after, 65536, DIGITS) { return pair.before }
+    }
+    s.clone()
+}
+
+fn event_name(s: str) -> str {
+    let p = split_first(s, "#")
+    let event = p.before.strip_prefix("java.awt.event.") ?? ""
+    if fits(event, 200, WORD) && (!s.contains("#") || fits(p.after, 200, DIGITS)) {
+        if event == "InvocationEvent" { return "EDT stall" }
+        return "${s.strip_prefix("java.awt.event.") ?? ""} stall"
+    }
+    simple(p.before)
+}
+
+// Rust can append a closure number inside or after the braces.
+fn closure_part(part: str) -> bool {
+    let p = split_first(part, "}")
+    if !part.contains("}") { return false }
+    let tail = p.after.strip_prefix("}") ?? p.after.clone()
+    if tail != "" && !fits(tail.strip_prefix("#") ?? "", 300, DIGITS) { return false }
+    let head = if p.before.starts_with("{{") { p.before.strip_prefix("{") ?? "" } else { p.before.clone() }
+    head == "{closure" || fits(head.strip_prefix("{closure#") ?? "", 300, DIGITS)
+}
+
+fn caller_name(caller: str) -> str {
+    let out = ""
+    let first = true
+    for part in caller.split("::") {
+        if !first && closure_part(part) { continue }
+        if !first { out.push("::") }
+        out.push(part)
+        first = false
+    }
+    out
+}
+
+fn cli_title(r: std.json.Value) -> str {
+    if string(r, "report_type") == "stall" {
+        return "stall in ${string(r,"operation")} (${string(r,"process")})"
+    }
+    let symbol = own_function(r)
+    let name = symbol.strip_prefix("<") ?? symbol.clone()
+    let label = string(r, "panic_kind")
+    if name != "" {
+        let caller = name.strip_prefix("frostwire::") ?? ""
+        label.push(" in ${caller_name(caller)}")
+    }
+    let file = string(r, "panic_file")
+    let path = file.strip_prefix("src/") ?? file.clone()
+    "$label (${path.replace("/src/"," ").replace("/",".")}:${number(r,"panic_line")})"
+}
+
+fn issue_title(r: std.json.Value, raw: bool) -> str {
+    if string(r, "platform") == "cli" { return clean_title(cli_title(r)) }
+    let kind = string(r, "report_type")
+    let strict = kind == "strictmode"
+    let value = field(r, if strict { "violation_class" } else { "exception_class" })
+    if (!strict && kind != "crash") || !value.is_str() { return "Watchdog report" }
+    let text = value.as_str() ?? ""
+    if raw { return clean_title(text) }
+    let parsed = tags(text)
+    let title = parsed.prefix.clone()
+    let missed = strict && title.contains("stack-missed: ")
+    if strict {
+        if title.starts_with("process-stall: ") {
+            return "process-stall: the whole process stalled (late watchdog), EDT stacks are incidental"
+        }
+        title.push(event_name(parsed.rest))
+    } else {
+        let p = split_first(parsed.rest, ":")
+        title.push(simple(p.before.trim()))
+        if p.after.trim() != "" { title.push(": ${p.after.trim()}") }
+        let missing = string(r, "missing_class")
+        if missing != "" { title.push(" (${missing.replace("/",".")})") }
+    }
+    let subject = frame_title(r, strict)
+    if subject != "" {
+        title.push(if missed { " near " } else { " in " })
+        title.push(subject)
+    } else if missed { title.push(", stack not captured") }
+    clean_title(title)
+}

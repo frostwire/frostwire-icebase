@@ -1,0 +1,61 @@
+namespace icebase
+
+test "title vectors from the parity suite" {
+    provide { std.sys.Host } {
+        let path = std.sys.Env.var("ICEBASE_TITLE_VECTORS") ?? ""
+        assert path != ""
+        let checked = 0u64
+        for line in std.sys.Fs.read_text(path)?.lines() {
+            checked += 1
+            let row = std.json.Value.parse(line)?
+            let report = field(row, "report")
+            assert fingerprint_input(report) == string(row, "key")
+            assert issue_title(report, false) == string(row, "title")
+            assert issue_title(report, true) == string(row, "raw")
+        }
+        assert checked >= 61
+    }
+}
+
+test "live windows share JVM activity and exclude expired sessions" {
+    provide { std.sys.Host, Native } {
+        assert refresh("android", "a", 0)
+        assert refresh("desktop", "a", 0)
+        assert refresh("cli", "b", 300)
+        assert live_counts("desktop", 300) == (1i64, 1i64)
+        assert live_counts("android", 301) == (0i64, 1i64)
+        assert live_counts("desktop", 1800) == (0i64, 0i64)
+        assert live_counts("cli", 1800) == (0i64, 1i64)
+        assert live_counts("cli", 2100) == (0i64, 0i64)
+        Native.discard()
+    }
+}
+
+test "untrusted input limits" {
+    assert parse_body(b"[[[[]]]]", 3).is_null()
+    assert !valid_report(parse_body(b"{}", 7))
+    assert !hex_id("")
+    assert !source_file("a/../b.rs")
+    assert !binary_name("a.0")
+    assert !tags("process-stall:render-queue:X").ignored
+    assert tags("early-sample:render-queue:X").ignored
+    assert clean_title("<>") == "Untitled report"
+}
+
+test "clock file requires opt in and is bounded" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.write_text("clock", "123")?
+        assert now_seconds() == 0
+        std.sys.Env.Test.set("ICEBASE_CLOCK_FILE", "clock")
+        assert now_seconds() == 123
+        std.sys.write_text("clock", "9223372036854775807")?
+        assert now_seconds() == 0
+        std.sys.write_text("clock", "9999999999999999999999999999999999999999")?
+        assert now_seconds() == 0
+    }
+}
+
+test "closure labels preserve surrounding symbols" {
+    assert caller_name("A::{{closure}}#1::run") == "A::run"
+    assert caller_name("A::{other}") == "A::{other}"
+}

@@ -1,0 +1,79 @@
+namespace icebase
+
+// Earlier rules win, even when the matching frame occurs later.
+fn wait_label(cls: str, method: str) -> (u64, str) {
+    let rules = [
+        ("sun.awt.shell.", "", "ShellFolder"),
+        ("java.util.concurrent.CountDownLatch", "await", "CountDownLatch.await"),
+        ("java.util.concurrent.FutureTask", "get", "Future.get"),
+        ("java.util.concurrent.CompletableFuture", "", "CompletableFuture.get"),
+        ("java.lang.Object", "wait", "Object.wait"),
+        ("java.lang.Thread", "sleep", "Thread.sleep"),
+        ("java.lang.Thread", "join", "Thread.join"),
+        ("sun.awt.SunToolkit", "awtLock", "awtLock"),
+        ("java.net.InetAddress", "", "DNS lookup"),
+        ("java.net.Inet", "lookup", "DNS lookup"),
+        ("sun.nio.ch.NioSocketImpl", "connect", "socket connect"),
+        ("java.net.Socket", "connect", "socket connect"),
+        ("sun.nio.ch.NioSocketImpl", "write", "socket write"),
+        ("java.net.Socket$$SocketOutputStream", "", "socket write"),
+        ("sun.nio.ch.NioSocketImpl", "", "socket read"),
+        ("java.net.Socket$$SocketInputStream", "", "socket read"),
+        ("sun.nio.ch.SocketDispatcher", "", "socket read"),
+        ("sun.nio.ch.Net", "poll", "socket read"),
+        ("sun.nio.ch.UnixFileDispatcherImpl", "write", "file write"),
+        ("sun.nio.ch.FileDispatcherImpl", "write", "file write"),
+        ("java.io.FileOutputStream", "", "file write"),
+        ("sun.nio.ch.UnixFileDispatcherImpl", "", "file read"),
+        ("sun.nio.ch.FileDispatcherImpl", "", "file read"),
+        ("java.io.FileInputStream", "", "file read"),
+        ("java.io.RandomAccessFile", "", "file read"),
+        ("java.io.UnixFileSystem", "", "file system"),
+        ("java.io.WinNTFileSystem", "", "file system"),
+        ("sun.nio.fs.", "", "file system"),
+        ("java.lang.ProcessImpl", "", "process"),
+        ("java.lang.ProcessBuilder", "", "process"),
+        ("java.util.concurrent.locks.ReentrantLock", "lock", "lock"),
+        ("java.util.concurrent.locks.ReentrantReadWriteLock", "", "lock")
+    ]
+    let i = 0u64
+    for (class_prefix, method_prefix, label) in rules {
+        if cls.starts_with(class_prefix) && method.starts_with(method_prefix) { return (i, label.clone()) }
+        i += 1
+    }
+    (std.u64.MAX, "")
+}
+
+fn priority(cls: str, method: str, strict: bool) -> u8 {
+    if method.starts_with("access$$") || cls.starts_with(REPORTER) { return 0 }
+    if prefixed(cls, "com.frostwire. com.limegroup. org.limewire.") { return 3 }
+    if strict && prefixed(cls, "javax.swing. java.awt. sun.swing.") { return 2 }
+    if prefixed(cls, "jdk.internal. sun.nio.ch. java.util.concurrent.locks. java.util.concurrent.ForkJoinPool java.lang.invoke. java.lang.reflect. java.security.AccessController") { return 0 }
+    1
+}
+
+fn frame_title(r: std.json.Value, strict: bool) -> str {
+    let best = 0u8
+    let title = ""
+    let wait = ""
+    let rank = std.u64.MAX
+    for f in elements(field(r, "stack_frames")).view_of() {
+        let cls = string(f, "class")
+        let method = string(f, "method")
+        if cls == "" || method == "" { continue }
+        if strict && dispatch(cls) { break }
+        let score = priority(cls, method, strict)
+        if score > best {
+            best = score
+            title = "${simple(cls)}.${method_name(method)}"
+            if strict && wait != "" { title.push(" ($wait)") }
+            if best == 3 { break }
+            if wait == "" { wait = title.clone() }
+        }
+        if strict {
+            let (order, label) = wait_label(cls, method)
+            if order < rank { rank = order; wait = label }
+        }
+    }
+    title
+}

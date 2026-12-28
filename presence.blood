@@ -1,0 +1,40 @@
+namespace icebase
+
+fn valid_presence(r: std.json.Value) -> bool {
+    if !hex_id(string(r, "session_id")) { return false }
+    if r.len() == 1 { return true }
+    if !product(string(r, "platform")) || !between(field(r, "crash_reports"), 0, 1000) { return false }
+    for k in ["app_version", "app_build"] {
+        let s = string(r, k)
+        if s == "unknown" || !fits(s, 32, "$WORD.-") { return false }
+    }
+    if has(r, "stall_reports") { return r.len() == 6 && between(field(r, "stall_reports"), 0, 1000) }
+    r.len() == 5
+}
+
+fn audience(platform: str) -> str { if platform == "cli" { "cli" } else { "desktop" } }
+
+fn expire(now: i64) -> bool needs { Native } {
+    run(c"DELETE FROM active WHERE seen <= ?1", ["${now-1800}"]) >= 0
+}
+
+fn live_counts(platform: str, now: i64) -> (i64, i64) needs { Native, std.sys.Env } {
+    if !database(LIVE) || !expire(now) { return (0, 0) }
+    let short = run(c"SELECT count(*) FROM active WHERE product=?1 AND seen>=?2", [audience(platform), "${now-300}"])
+    let long = run(c"SELECT count(*) FROM active WHERE product=?1", [audience(platform)])
+    (short, long)
+}
+
+fn refresh(platform: str, hash: str, now: i64) -> bool needs { Native, std.sys.Env } {
+    database(LIVE) && expire(now)
+    && run(c"INSERT OR REPLACE INTO active VALUES(?1,?2,?3)", [audience(platform), hash.clone(), "$now"]) == 1
+}
+
+fn heartbeat(r: std.json.Value, now: i64) -> bool needs { Native, std.sys.Env } {
+    let key = secret("ICEBASE_PRESENCE_HASH_KEY_B64")
+    if key.len() < 32 { return false }
+    let hash = hash_hex(string(r, "session_id"), key)
+    let platform = field(r, "platform").as_str() ?? "desktop"
+    hash != "" && refresh(platform, hash, now)
+    && (!available() || record(r, now, hash, platform))
+}
