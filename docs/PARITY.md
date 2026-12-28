@@ -2,15 +2,17 @@
 
 For Blood, `make gates` runs all 41 cases, listed in
 [the Makefile](../Makefile) plus separate unit and supplemental tests.
-[Implementation notes](INGESTION.md) describe the current limits.
+The Blood launch command selects [the compatibility file](../examples/frostwire.toml).
+This inventory describes that configuration. [Settings](SETTINGS.md) describes
+the neutral defaults and [implementation notes](INGESTION.md) cover server limits.
 
 Run from the checkout with Python 3.9 or later on a POSIX system.
 
 ```sh
 python3 tests/parity/run.py --target php --php-source "$SOURCE"
 python3 tests/parity/run.py --target php --php-source "$SOURCE" --only stacks
-python3 tests/parity/run.py --target command -- ./server
-python3 tests/parity/run.py --target command --only rollup -- ./server
+python3 tests/parity/run.py --target command -- ./icebase --config examples/frostwire.toml
+python3 tests/parity/run.py --target command --only rollup -- ./icebase --config examples/frostwire.toml
 ```
 
 Each linked case name below works with `--only`. A case is an isolated scenario with one or more requests. The runner prints both counts and exits zero only on success. It continues after a case fails. The runner uses only the Python standard library. A [test-only fixture generator](../tests/parity/password.py) makes a random password and a low-cost bcrypt verifier in memory. No test reads a reference server's source or calls its functions.

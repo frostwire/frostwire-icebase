@@ -1,23 +1,32 @@
 namespace icebase
 
 fn prefixed(s: str, words: str) -> bool {
+    if words=="" { return false }
     for prefix in words.split(" ") { if s.starts_with(prefix) { return true } }
     false
 }
 
-const REPORTER: str = "com.frostwire.util.StrictEdtMode"
+fn tagged(event: str, words: str) -> bool {
+    if words=="" || event.starts_with("process-stall:") { return false }
+    for name in tags(event).names.split(" ") { if one(name,words) { return true } }
+    false
+}
 
-fn dispatch(cls: str) -> bool {
-    cls.starts_with(REPORTER) || prefixed(cls, "java.awt.EventQueue java.awt.EventDispatchThread java.awt.event.InvocationEvent")
+fn dispatch(cls: str, reporters: str) -> bool {
+    prefixed(cls,reporters) || prefixed(cls, "java.awt.EventQueue java.awt.EventDispatchThread java.awt.event.InvocationEvent")
 }
 
 // Frame names cannot contain spaces. A leading delimiter anchors suffix matches.
-fn dropped(r: std.json.Value) -> bool {
-    if string(r, "platform") != "desktop" || string(r, "report_type") != "strictmode" { return false }
+fn dropped(r: std.json.Value) -> bool needs { Settings } {
+    if string(r, "report_type") != "strictmode" { return false }
+    let id = string(r,"platform")
+    if tagged(string(r,"violation_class"),Settings.get(id,"drop_tags","")) { return true }
+    if app_kind(id)!="desktop" { return false }
+    let reporters = Settings.get(id,"reporters","")
     let segment = ""
     for frame in elements(field(r, "stack_frames")).view_of() {
         let cls = string(frame, "class")
-        if dispatch(cls) { break }
+        if dispatch(cls,reporters) { break }
         if !prefixed(cls, "java. javax. sun. jdk.") { return false }
         segment.push(" $cls.${string(frame,"method")}")
     }

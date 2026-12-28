@@ -1,0 +1,93 @@
+namespace icebase
+
+fn setting_error(key: str, value: str) -> str {
+    if key=="mark_size" {
+        let size = std.num.parse_i64(value) ?? 0i64
+        if size<8 || size>96 || value!="$size" { return "expected decimal integer 8..96" }
+        return ""
+    }
+    if key=="port" {
+        if !fits(value,5,DIGITS) || value.starts_with("0") || (std.num.parse_u16(value) ?? 0u16)==0 {
+            return "expected decimal integer 1..65535 without leading zeros"
+        }
+        return ""
+    }
+    let limit = if one(key,"instructions metrics_help product_help") { 1024u64 }
+        else if one(key,"packages reporters ignore_tags drop_tags") { 2048u64 }
+        else if key.starts_with("field.") || key=="stall_description" { 200u64 } else { 80u64 }
+    if value.trim()=="" || value.len()>limit { return "expected nonblank double-quoted string of 1..$limit bytes" }
+    for b in std.bytes.of_str(value) { if b<32 || b==127 { return "expected text without control characters" } }
+    if key.starts_with("field.") { return field_error(key.strip_prefix("field.") ?? "",value) }
+    let choices = match key {
+        "kind" => "server desktop android native"
+        "version" | "build" | "heartbeat_version" | "heartbeat_build" => "token digits version printable"
+        "legacy_presence" => "first reject"
+        "mcp_build" | "build_filter" => "digits token"
+        "errors" => "specific generic"
+        "label" => "both version"
+        "order" => "numeric lexical"
+        "version_order" => "natural lexical"
+        "grouping" => "own stack"
+        "process_group" => "build stack"
+        "frames" => "java legacy"
+        "tab" => "always active"
+        "cookie" => "id shared"
+        _ => ""
+    }
+    if choices!="" && !one(value,choices) { return "expected one of $choices" }
+    if one(key,"id live_group") && (!begins(value,LOWER) || !fits(value,32,"$LOWER${DIGITS}_-") || one(value,"all unknown other default")) {
+        return "expected 1..32 lowercase letters, digits, _ or -, letter first, excluding all unknown other default"
+    }
+    if key=="unknown_release" && !release_token(value) { return "expected 1..32 letters, digits or _.-" }
+    if key=="freeze_since" && !fits(value,32,"$WORD.+-") { return "expected version of 1..32 letters, digits or _.+-" }
+    if key=="source_root" && (!value.ends_with("/") || !source_file("${value}x.rs")) { return "expected relative source directory ending in /" }
+    if one(key,"packages reporters ignore_tags drop_tags") {
+        let seen = ""
+        let parts = value.split(" ")
+        if parts.len()>16 { return "expected at most 16 space-separated items" }
+        for item in parts {
+            if item=="" || one(item,seen) { return "expected distinct nonempty items separated by single spaces" }
+            if key.ends_with("_tags") && (!begins(item,LOWER) || !fits(item,32,"$LOWER$DIGITS-")) {
+                return "expected tags of 1..32 lowercase letters, digits or -, letter first"
+            }
+            seen.push(" $item")
+        }
+    }
+    ""
+}
+
+fn check_app(values: std.Map<str,str>, id: str) -> str {
+    if (values.get_cloned("$id/cookie") ?? "id")=="shared" && split_first(values.get_cloned("/ids") ?? ""," ").before!=id {
+        return "cookie: shared only allowed on first app, use id"
+    }
+    let native = (values.get_cloned("$id/kind") ?? "server")=="native"
+    if !native && values.contains("$id/source_root") { return "source_root: only allowed for native programs" }
+    let sep = if native { "::" } else { "." }
+    for key in ["packages","reporters"] {
+        let list = values.get_cloned("$id/$key") ?? ""
+        if list=="" { continue }
+        for item in list.split(" ") {
+            let base = item.strip_suffix(sep) ?? item.clone()
+            let name = base.replace(sep,".")
+            if item.len()>128 || name.contains("/") || !binary_name(name) || (native && item.contains(".")) || (key=="packages" && !item.ends_with(sep)) {
+                return "$key: expected names up to 128 bytes separated by $sep, packages end in $sep"
+            }
+        }
+    }
+    let ignored = values.get_cloned("$id/ignore_tags") ?? ""
+    let dropped_tags = values.get_cloned("$id/drop_tags") ?? ""
+    for tag in ignored.split(" ") {
+        if one(tag,dropped_tags) { return "ignore_tags: a tag cannot also appear in drop_tags" }
+    }
+    let fields = values.get_cloned("$id/fields") ?? ""
+    if fields!="" {
+        for key in fields.split(" ") {
+            let spec = values.get_cloned("$id/field.$key") ?? ""
+            let rule = field_rule(spec)
+            if native && rule.kind=="oom" { return "field.$key: oom requires a JVM app, use int for native programs" }
+            let pair = rule.pair
+            if pair!="" && (pair==key || !one(pair,fields)) { return "field.$key: expected another declared field after +" }
+        }
+    }
+    ""
+}

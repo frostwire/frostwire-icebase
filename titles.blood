@@ -74,7 +74,7 @@ fn caller_name(caller: str) -> str {
     out
 }
 
-fn cli_title(r: std.json.Value) -> str {
+fn cli_title(r: std.json.Value) -> str needs { Settings } {
     if string(r, "report_type") == "stall" {
         return "stall in ${string(r,"operation")} (${string(r,"process")})"
     }
@@ -82,16 +82,23 @@ fn cli_title(r: std.json.Value) -> str {
     let name = symbol.strip_prefix("<") ?? symbol.clone()
     let label = string(r, "panic_kind")
     if name != "" {
-        let caller = name.strip_prefix("frostwire::") ?? ""
+        let caller = name.clone()
+        for prefix in Settings.get(string(r,"platform"),"packages","").split(" ") {
+            if name.starts_with(prefix) {
+                caller = name.strip_prefix(prefix) ?? ""
+                break
+            }
+        }
         label.push(" in ${caller_name(caller)}")
     }
     let file = string(r, "panic_file")
-    let path = file.strip_prefix("src/") ?? file.clone()
-    "$label (${path.replace("/src/"," ").replace("/",".")}:${number(r,"panic_line")})"
+    let root = Settings.get(string(r,"platform"),"source_root","src/")
+    let path = file.strip_prefix(root) ?? file.clone()
+    "$label (${path.replace("/$root"," ").replace("/",".")}:${number(r,"panic_line")})"
 }
 
-fn issue_title(r: std.json.Value, raw: bool) -> str {
-    if string(r, "platform") == "cli" { return clean_title(cli_title(r)) }
+fn issue_title(r: std.json.Value, raw: bool) -> str needs { Settings } {
+    if app_kind(string(r,"platform"))=="native" { return clean_title(cli_title(r)) }
     let kind = string(r, "report_type")
     let strict = kind == "strictmode"
     let value = field(r, if strict { "violation_class" } else { "exception_class" })
@@ -103,6 +110,7 @@ fn issue_title(r: std.json.Value, raw: bool) -> str {
     let missed = strict && title.contains("stack-missed: ")
     if strict {
         if title.starts_with("process-stall: ") {
+            if !edt_wording(string(r,"platform")) { return "process-stall: the whole process stalled (late watchdog)" }
             return "process-stall: the whole process stalled (late watchdog), EDT stacks are incidental"
         }
         title.push(event_name(parsed.rest))

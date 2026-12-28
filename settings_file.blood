@@ -1,0 +1,103 @@
+namespace icebase
+
+const SITE_KEYS: str = "site mark mark_size port instructions product_help metrics_help mcp_build errors legacy_presence"
+const APP_KEYS: str = "id name kind packages reporters ignore_tags drop_tags freeze_since short_name session_unit stall_description empty_name version build heartbeat_version heartbeat_build label order version_order grouping process_group frames live_group tab cookie source_root build_filter other_label unknown_release"
+
+struct Configuration { values: std.Map<str,str>, error: str = "" }
+
+fn bad_config(reason: str) -> Configuration {
+    Configuration { values: std.Map.new<str,str>(), error: reason.clone() }
+}
+
+fn read_settings(path: str, optional: bool) -> Configuration needs { std.sys.Fs } {
+    try {
+        let data = std.sys.Fs.read_regular_bounded(path,65536)?
+        let source = data.to_str() ?? ""
+        if source == "" && data.len() != 0 { return bad_config("config: expected UTF-8 text") }
+        return parse_settings(source)
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if optional && kind is .NotFound { return parse_settings("") }
+            return bad_config("config $path: expected readable regular file up to 65536 bytes (${kind.message()})")
+        }
+    }
+}
+
+// JSON and basic TOML strings agree on escaped quotes and backslashes.
+fn setting_text(raw: str) -> str {
+    if !raw.starts_with("\"") { return "" }
+    let escaped = false
+    for b in std.bytes.of_str(raw) {
+        if escaped {
+            if b!=34 && b!=92 { return "" }
+            escaped = false
+        } else if b==92 { escaped = true }
+    }
+    let value = std.json.Value.parse(raw) ?? std.json.Value.Null
+    value.as_str() ?? ""
+}
+
+fn parse_settings(source: str) -> Configuration {
+    let values = std.Map.new<str,str>()
+    let ids = ""
+    let id = ""
+    let count = 0u64
+    let n = 0u64
+    for line in source.lines() {
+        n += 1
+        let text = line.trim()
+        let pair = split_first(text,"=")
+        let key = pair.before.trim()
+        for b in std.bytes.of_str(line) {
+            if (b<32 && b!=9) || b==127 { return bad_config("line $n ${clean_title(key)}: expected text without control characters") }
+        }
+        if text == "" || text.starts_with("#") { continue }
+        if text == "[[app]]" {
+            if count > 0 && id == "" { return bad_config("line $n app.id: missing, put id first") }
+            count += 1
+            if count > 16 { return bad_config("line $n app: at most 16 applications") }
+            id = ""
+            continue
+        }
+        let raw = pair.after.trim()
+        let allowed = if count == 0 { SITE_KEYS } else { APP_KEYS }
+        let extra = count > 0 && key.starts_with("field.")
+        if !extra && !one(key,allowed) {
+            let more = if count>0 { "field.NAME" } else { "[[app]]" }
+            return bad_config("line $n $key: unknown key, expected $allowed or $more")
+        }
+        if count > 0 && id == "" && key != "id" { return bad_config("line $n $key: expected app.id first") }
+        let value = if one(key,"port mark_size") { raw.clone() } else { setting_text(raw) }
+        let problem = setting_error(key,value)
+        if problem != "" { return bad_config("line $n $key: $problem") }
+        if key == "id" {
+            if id != "" || one(value,ids) { return bad_config("line $n id: duplicate, use one unique id per app") }
+            id = value.clone()
+            if ids != "" { ids.push(" ") }
+            ids.push(id)
+        }
+        let path = "$id/$key"
+        if values.contains(path) { return bad_config("line $n $key: duplicate, allowed once per section") }
+        if extra {
+            let fields = values.get_cloned("$id/fields") ?? ""
+            if fields != "" {
+                if fields.split(" ").len() >= 16 { return bad_config("line $n $key: at most 16 fields per app") }
+                fields.push(" ")
+            }
+            fields.push(key.strip_prefix("field.") ?? "")
+            values.insert("$id/fields",move fields)
+        }
+        values.insert(move path,move value)
+    }
+    if count>0 && id=="" { return bad_config("app.id: missing, put id first") }
+    if count==0 {
+        ids="app"
+        values.insert("app/name","Application")
+    }
+    values.insert("/ids",ids.clone())
+    for app in ids.split(" ") {
+        let error = check_app(values,app)
+        if error != "" { return bad_config("app $app $error") }
+    }
+    Configuration { values: move values }
+}

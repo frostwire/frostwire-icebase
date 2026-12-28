@@ -1,0 +1,24 @@
+site = "Paper Kite"
+port = 8788
+
+[[app]]
+id = "ledger"
+name = "Paper Ledger"
+kind = "server"
+packages = "example.ledger. example.shared."
+reporters = "example.ledger.Probe"
+build = "digits"
+freeze_since = "2.1"
+field.queue_depth = "int:500 Queue depth"
+field.batch = "bool Batch mode"
+ignore_tags = "idle"
+drop_tags = "sampling"
+
+[[app]]
+id = "canvas"
+name = "Kite Canvas"
+kind = "desktop"
+packages = "example.canvas."
+order = "lexical"
+label = "version"
+field.palette = "enum:light,dark Palette"

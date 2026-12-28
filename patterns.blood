@@ -1,12 +1,11 @@
 namespace icebase
 
 fn one(s: str, words: str) -> bool {
+    if s == "" { return false }
     for word in std.text.split(words, " ") { if s == word { return true } }
     false
 }
 
-const PRODUCTS: str = "desktop cli android"
-fn product(s: str) -> bool { one(s, PRODUCTS) }
 
 fn fits(s: str, max: u64, chars: str) -> bool {
     if s.len() == 0 || s.len() > max { return false }
@@ -56,23 +55,23 @@ fn source_file(s: str) -> bool {
     true
 }
 
-struct Tagged { prefix: str, rest: str, ignored: bool }
+struct Tagged { prefix: str, rest: str, names: str }
 
 fn tags(s: str) -> Tagged {
     let rest = s.clone()
     let prefix = ""
-    let ignored = false
+    let names = ""
     while rest.len() <= 200 {
         if rest.contains(":") {
             let pair = split_first(rest, ":")
             let tag = pair.before
             if !begins(tag, LOWER) || !fits(tag, 32, "$LOWER$DIGITS-") { break }
-            if tag == "render-queue" { ignored = true }
+            names.push(" $tag")
             prefix.push("$tag: ")
             rest = pair.after
         } else { break }
     }
-    Tagged { prefix, rest, ignored: ignored && !s.starts_with("process-stall:") }
+    Tagged { prefix, rest, names }
 }
 
 fn split_first(s: str, sep: str) -> std.text.Pair {

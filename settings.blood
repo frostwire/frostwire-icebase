@@ -1,0 +1,52 @@
+namespace icebase
+
+service Settings {
+    fn get(id: str, key: str, fallback: str) -> str
+}
+
+layer Settings.File(values: std.Map<str,str>): Settings {
+    fn get(id: str, key: str, fallback: str) -> str {
+        values.get_cloned("$id/$key") ?? fallback.clone()
+    }
+}
+
+fn products() -> str needs { Settings } { Settings.get("", "ids", "app") }
+fn primary() -> str needs { Settings } { split_first(products()," ").before }
+fn product(id: str) -> bool needs { Settings } { one(id,products()) }
+fn app_kind(id: str) -> str needs { Settings } { Settings.get(id,"kind","server") }
+fn product_name(id: str) -> str needs { Settings } { Settings.get(id,"name",id) }
+fn site() -> str needs { Settings } { Settings.get("","site","Icebase") }
+
+fn valid_release(r: std.json.Value, heartbeat_input: bool) -> bool needs { Settings } {
+    let id = string(r,"platform")
+    for k in ["version","build"] {
+        let s = string(r,"app_$k")
+        if heartbeat_input && s==unknown_release(id) { return false }
+        let rule = Settings.get(id,k,"token")
+        if heartbeat_input { rule=Settings.get(id,"heartbeat_$k",rule) }
+        if !release_value(rule,s) { return false }
+    }
+    true
+}
+
+fn digit_filter() -> bool needs { Settings } { Settings.get("","mcp_build","token")=="digits" }
+fn build_order(id: str) -> str needs { Settings } { Settings.get(id,"order","numeric") }
+
+fn unknown_release(id: str) -> str needs { Settings } { Settings.get(id,"unknown_release","unknown") }
+
+fn filter_build(id: str, build: str) -> bool needs { Settings } {
+    release_value(Settings.get(id,"build_filter","token"),build)
+}
+
+fn release_value(rule: str, value: str) -> bool {
+    match rule {
+        "digits" => fits(value,9,DIGITS)
+        "version" => fits(value,32,"$WORD.+-")
+        "printable" => printable(value,32)
+        _ => release_token(value)
+    }
+}
+
+fn edt_wording(id: str) -> bool needs { Settings } {
+    app_kind(id)=="desktop" || Settings.get(id,"frames","java")=="legacy"
+}

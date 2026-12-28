@@ -54,7 +54,7 @@ fn comparison(points: std.json.Value, totals: std.json.Value, bucket: str, lates
     "{$count\"share_percent\":$share,${rates(p)}}"
 }
 
-fn metrics_output(rows: std.json.Value, platform: str, span: str) -> str {
+fn metrics_output(rows: std.json.Value, platform: str, span: str) -> str needs { Settings } {
     let all = first_row(rows)
     let period = string(all,"period")
     let last = string(all,"last")

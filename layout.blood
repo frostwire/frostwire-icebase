@@ -11,7 +11,6 @@ const HEAD: str = "<!doctype html>
 </head>
 "
 
-const BRAND: str = "FROSTWIRE / ICEBASE"
 
 fn notice(error: str) -> str {
     if error == "" { return "" }
@@ -22,12 +21,12 @@ fn csrf_field(csrf: str) -> str {
     "<input type=\"hidden\" name=\"csrf_token\" value=\"$csrf\">"
 }
 
-fn login_page(csrf: str, denied: bool) -> http.Response {
+fn login_page(csrf: str, denied: bool) -> http.Response needs { Settings } {
     let error = if denied { notice("Wrong username or password.") } else { "" }
     let body = "$HEAD<body class=\"login-page\">
 <main class=\"login-shell\">
     <form class=\"panel login-form\" method=\"post\" action=\"admin.php\">
-        <span class=\"eyebrow\">$BRAND</span>
+        <span class=\"eyebrow\">${html(site())}</span>
         <h1>Sign in</h1>
         $error        <input type=\"hidden\" name=\"action\" value=\"login\">
         ${csrf_field(csrf)}
@@ -45,13 +44,6 @@ fn login_page(csrf: str, denied: bool) -> http.Response {
     page(if denied { 401u16 } else { 200u16 },move body)
 }
 
-fn product_name(platform: str) -> str {
-    match platform {
-        "cli" => "FrostWire CLI (fw)"
-        "android" => "FrostWire Android"
-        _ => "FrostWire Desktop"
-    }
-}
 
 fn tab(active: bool, url: str, label: str) -> str {
     let cls = if active { "active" } else { "" }
@@ -63,7 +55,7 @@ fn option(value: str, label: str, active: bool) -> str {
     "<option value=\"${html(value)}\" $state>${html(label)}</option>"
 }
 
-fn controls(d: Desk) -> str {
+fn controls(d: Desk) -> str needs { Settings } {
     let f = d.filter
     let platform = f.platform
     let status = d.status
@@ -107,7 +99,7 @@ fn controls(d: Desk) -> str {
     out
 }
 
-fn inbox(d: Desk, rows: std.json.Value) -> str {
+fn inbox(d: Desk, rows: std.json.Value) -> str needs { Settings } {
     let label = if d.status == "all" { "All issues" } else { status_label(d.status) }
     let total = default_int(first_row(rows),"total",0)
     let out = "            <div class=\"panel-heading\"><div><span class=\"eyebrow\">INBOX</span><h2>$label</h2></div><strong>$total</strong></div>
@@ -144,18 +136,17 @@ fn inbox(d: Desk, rows: std.json.Value) -> str {
     out
 }
 
-fn desk_html(d: Desk, rows: std.json.Value, short: i64, long: i64, error: str, charts: str, detail: str) -> str {
+fn desk_html(d: Desk, rows: std.json.Value, short: i64, long: i64, error: str, charts: str, detail: str) -> str needs { Settings } {
     let out = "$HEAD<body>
 <header class=\"topbar\">
-    <div><span class=\"eyebrow\">$BRAND</span><h1>Diagnostics desk</h1></div>
+    <div><span class=\"eyebrow\">${html(site())}</span><h1>Diagnostics desk</h1></div>
     <div class=\"live-presence\"><span><strong>$short</strong> active / 5 min</span><span><strong>$long</strong> active / 30 min</span></div>
     <div class=\"topbar-actions\"><span class=\"privacy-note\">Anonymous reports only</span><form class=\"signout-form\" method=\"post\" action=\"admin.php\"><input type=\"hidden\" name=\"action\" value=\"logout\">${csrf_field(d.csrf)}<button type=\"submit\">Sign out</button></form></div>
 </header>
 <main class=\"shell\">
         ${notice(error)}    <nav class=\"filters product-tabs\" aria-label=\"Product\">
 "
-    for key in std.text.split(PRODUCTS," ") {
-        if key=="android" && !d.android { continue }
+    for key in d.tabs.split(" ") {
         let link = tab(key==d.filter.platform,"admin.php?product=$key",product_name(key))
         out.push("                    $link\n")
     }
@@ -166,7 +157,7 @@ ${inbox(d,rows)}        </section>
         <section class=\"panel detail\">
             ")
     if detail == "" {
-        out.push("                <div class=\"empty detail-empty\"><span class=\"mark\">+</span><h2>Select an issue</h2><p>Review a grouped report without exposing client identity.</p></div>
+        out.push("                <div class=\"empty detail-empty\"><span class=\"mark\">${html(Settings.get("","mark","·"))}</span><h2>Select an issue</h2><p>Review a grouped report without exposing client identity.</p></div>
             ")
     } else { out.push(detail) }
     out.push("        </section>

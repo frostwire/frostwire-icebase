@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as root:
         port = sock.getsockname()[1]
     client = Client(data, port, *credentials())
     env = dict(ICEBASE_PORT=str(port), ICEBASE_DATA_DIR=str(data), ICEBASE_CLOCK_FILE=str(client.clock))
-    with subprocess.Popen(['./icebase'], env=env) as proc:
+    with subprocess.Popen(['./icebase', '--config', 'examples/frostwire.toml'], env=env) as proc:
         try:
             for attempt in range(160):
                 try:

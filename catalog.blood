@@ -4,25 +4,27 @@ const STATUSES: str = "open closed ignored"
 const SYSTEMS: str = "windows macos linux"
 const RANGES: str = "24h 7d 30d"
 
-fn initialize(params: std.json.Value) -> str {
+fn initialize(params: std.json.Value) -> str needs { Settings } {
     let requested = string(params, "protocolVersion")
     let version = if one(requested, "2025-03-26 2024-11-05") { requested } else { "2025-06-18" }
-    r#"{"protocolVersion":"VERSION","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"icebase","version":"1.0.0"},"instructions":"FrostWire Icebase crash and UI-freeze reports. list_issues to find issues, get_issue for the full report (environment and stack trace), set_issue_status to close or ignore them. Closed issues reopen automatically when a newer build reports them. release_metrics gives active, crash-free and stall-free sessions per release. Two products report here, desktop and cli (fw, FrostWire for the command line): pass product to look at one."}"#.replace("VERSION", version)
+    let data = r#"{"protocolVersion":"VERSION","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"icebase","version":"1.0.0"},"instructions":|instructions|}"#.replace("VERSION", version)
+    let message = Settings.get("","instructions","${site()} crash and freeze reports. Use list_issues, get_issue, set_issue_status and release_metrics. Select an application with product.")
+    data.replace("|instructions|",std.json.encode(message))
 }
 
 fn choices(words: str) -> str { std.json.encode(std.text.split(words, " ")) }
 
 // The advertised properties are also the argument allowlists.
-fn catalog() -> std.json.Value {
+fn catalog() -> std.json.Value needs { Settings } {
     let prefix = r#"{"type":"string","description":"Issue fingerprint or a unique prefix of at least 8 hex characters (the 12-character #id shown in Icebase works).","pattern":"^[0-9a-f]{8,64}$"}"#
     let schema = r#"{"tools":[
         {"name":"list_issues","title":"List Icebase issues",
          "description":"Lists issues, most recently seen first, with title (what stalled or crashed, where), raw_title (the grouped event or exception class), occurrences, first/last seen times, affected builds and OS families. total is the full match count; returned is capped by limit.",
          "inputSchema":{"type":"object","properties":{
              "status":{"type":"string","enum":STATUSES,"default":"open"},
-             "product":{"type":"string","enum":PRODUCTS,"description":"Only issues of this product; every product when left out. cli is fw, whose build number is its version (0.1.3 is 1003)."},
+             "product":{"type":"string","enum":PRODUCTS,"description":|product_help|},
              "os":{"type":"string","enum":SYSTEMS},
-             "build":{"type":"string","pattern":"^[0-9]{1,9}$","description":"Only issues reported by this build number."},
+             "build":{"type":"string","pattern":BUILD_PATTERN,"description":"Only issues reported by this BUILD_TERM."},
              "since":{"type":"string","description":"Only issues last seen at or after this ISO-8601 UTC time, e.g. 2026-10-20T00:00:00Z."},
              "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}
          },"additionalProperties":false},"annotations":{"readOnlyHint":true}},
@@ -40,14 +42,31 @@ fn catalog() -> std.json.Value {
          },"required":["fingerprints","status"],"additionalProperties":false},
          "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true}},
         {"name":"release_metrics","title":"Show release metrics",
-         "description":"Active sessions, crash-free sessions and stall-free sessions per release of one product, from the anonymous presence heartbeat (a session is one run of the app, or of the engine for cli, not a user). For cli, edt_stall_free_percent counts engine stalls. For each of the busiest releases and for all other versions: share of sessions, crash-free rate and EDT stall-free rate in the latest (still open) hour or day and one day before, and sessions and both rates over the range. Clients older than the heartbeat release fields count in \"All other versions\" for activity and are left out of crash-free rates; clients older than the stall count (before FrostWire 7.1.5) are left out of EDT stall-free rates, which are null until a release that reports it has sessions.",
+         "description":|metrics_help|,
          "inputSchema":{"type":"object","properties":{
-             "product":{"type":"string","enum":PRODUCTS,"default":"desktop"},
+             "product":{"type":"string","enum":PRODUCTS,"default":DEFAULT_APP},
              "range":{"type":"string","enum":RANGES,"default":"24h","description":"24h is hourly; 7d and 30d are daily (UTC)."},
              "top":{"type":"integer","minimum":1,"maximum":8,"default":3,"description":"How many releases to list on their own."}
          },"additionalProperties":false},"annotations":{"readOnlyHint":true}}
     ]}"#
-    let data = schema.replace("PREFIX", prefix).replace("PRODUCTS", choices(PRODUCTS))
+    let numeric = digit_filter()
+    let pattern = if numeric { "^[0-9]{1,9}$$" } else { "^[A-Za-z0-9_.-]{1,32}$$" }
+    let template = schema.replace("DEFAULT_APP",std.json.encode(primary()))
+        .replace("BUILD_PATTERN",std.json.encode(pattern)).replace("BUILD_TERM",if numeric { "build number" } else { "build" }).replace("PREFIX", prefix).replace("PRODUCTS", choices(products()))
         .replace("STATUSES", choices(STATUSES)).replace("SYSTEMS", choices(SYSTEMS)).replace("RANGES", choices(RANGES))
+    // Never interpret replacement text as another template variable.
+    let product_help = "Filter by application id. Omit to include every application."
+    let metrics_help = "Active, crash-free and stall-free sessions per release. Only sessions reporting a stall count contribute to edt_stall_free_percent."
+    for id in products().split(" ") {
+        product_help.push(" $id = ${product_name(id)}.")
+        let first = Settings.get(id,"freeze_since","")
+        if first!="" { metrics_help.push(" $id reports freezes from $first.") }
+    }
+    let data = ""
+    for part in template.split("|") {
+        if part=="product_help" { data.push(std.json.encode(Settings.get("",part,product_help))) }
+        else if part=="metrics_help" { data.push(std.json.encode(Settings.get("",part,metrics_help))) }
+        else { data.push(part) }
+    }
     std.json.Value.parse(data) ?? std.json.Value.Null
 }

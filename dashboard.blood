@@ -9,12 +9,12 @@ fn choice(args: std.json.Value, key: str, words: str, fallback: str) -> str {
 
 fn selected_status(args: std.json.Value) -> str { choice(args,"status","$STATUSES all","open") }
 
-fn build_cookie(platform: str) -> str {
-    if platform == "desktop" { "icebase_admin_build" } else { "icebase_admin_build_$platform" }
+fn build_cookie(platform: str) -> str needs { Settings } {
+    if Settings.get(platform,"cookie","id")=="shared" { "icebase_admin_build" } else { "icebase_admin_build_$platform" }
 }
 
-fn listed(build: str, builds: std.json.Value) -> bool {
-    if !release_token(build) { return false }
+fn listed(platform: str, build: str, builds: std.json.Value) -> bool needs { Settings } {
+    if !filter_build(platform,build) { return false }
     for row in elements(builds).view_of() {
         if string(row,"build") == build { return true }
     }
@@ -22,21 +22,21 @@ fn listed(build: str, builds: std.json.Value) -> bool {
 }
 
 // All query components are allowlisted ASCII tokens, decimal numbers or hex.
-fn product_param(platform: str) -> str {
-    if platform == "desktop" { "" } else { "product=$platform&" }
+fn product_param(platform: str) -> str needs { Settings } {
+    if platform == primary() { "" } else { "product=$platform&" }
 }
 
-fn filters_url(platform: str, status: str, build: str, os: str) -> str {
+fn filters_url(platform: str, status: str, build: str, os: str) -> str needs { Settings } {
     let tail = if os == "" { "" } else { "&os=$os" }
     "admin.php?${product_param(platform)}status=$status&build=$build$tail"
 }
 
-fn after_change(platform: str, params: std.json.Value) -> str {
-    let query = if platform == "desktop" { "" } else { "product=$platform" }
+fn after_change(platform: str, params: std.json.Value) -> str needs { Settings } {
+    let query = if platform == primary() { "" } else { "product=$platform" }
     for k in ["status","build","os"] {
         if !has(params,k) { continue }
         let value = string(params,k)
-        if value != "" && !release_token(value) { continue }
+        if value != "" && !(if k=="build" { filter_build(platform,value) } else { release_token(value) }) { continue }
         if query != "" { query.push("&") }
         query.push("$k=$value")
     }
@@ -70,22 +70,22 @@ fn index_param(args: std.json.Value, key: str) -> i64 {
 
 struct Desk {
     csrf: str, filter: IssueFilter, status: str, builds: std.json.Value,
-    counts: std.json.Value, android: bool, url: str, selected: str
+    counts: std.json.Value, tabs: str, url: str, selected: str
 }
 
-fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Native, std.sys.Env } {
+fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings, Native, std.sys.Env } {
     if !database(REPORTS) { return unavailable() }
     let args = v.params
     let form = v.form
-    let platform = if v.post && has(form,"product") { choice(form,"product",PRODUCTS,"desktop") }
-        else { choice(args,"product",PRODUCTS,"desktop") }
+    let platform = if v.post && has(form,"product") { choice(form,"product",products(),primary()) }
+        else { choice(args,"product",products(),primary()) }
     let builds = build_list(platform)
     if builds.is_null() { return unavailable() }
     let name = build_cookie(platform)
     let error = ""
     if v.post && string(form,"action") == "select_build" {
         let build = string(form,"build")
-        if valid && has(form,"build") && (build == "" || listed(build,builds)) {
+        if valid && has(form,"build") && (build == "" || listed(platform,build,builds)) {
             let url = filters_url(platform,selected_status(form),build,choice(form,"os",SYSTEMS,""))
             let age = if build == "" { 0i64 } else { 31536000i64 }
             return redirect(303,url).with_header("Set-Cookie",cookie(name,build,v.now,age,v.secure))
@@ -97,7 +97,7 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Native, 
     }
     let build = string(v.cookies,name)
     if has(args,"build") || has(args,"build[]") { build = string(args,"build") }
-    if !listed(build,builds) { build = "" }
+    if !listed(platform,build,builds) { build = "" }
     let status = selected_status(args)
     let os = choice(args,"os",SYSTEMS,"")
     let num = index_param(args,"page")
@@ -126,8 +126,15 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Native, 
     let rows = issue_page(f)
     let counts = os_counts(f)
     if rows.is_null() || counts.is_null() { return unavailable() }
-    let android = platform=="android" || run(c"SELECT EXISTS(SELECT 1 FROM reports WHERE platform=?1)",["android"])==1
-    let desk = Desk { csrf: csrf.clone(), filter: f, status, builds, counts, android, url, selected }
+    // Check visibility before live counts switch the active database.
+    let tabs = ""
+    for key in products().split(" ") {
+        if key!=platform && Settings.get(key,"tab","always")=="active"
+            && run(c"SELECT EXISTS(SELECT 1 FROM reports WHERE platform=?1)",[key.clone()])!=1 { continue }
+        if tabs!="" { tabs.push(" ") }
+        tabs.push(key)
+    }
+    let desk = Desk { csrf: csrf.clone(), filter: f, status, builds, counts, tabs, url, selected }
     let (short,long) = live_counts(platform,v.now)
     let span = choice(args,"metrics",RANGES,"24h")
     let metrics = release_series(platform,span,3,v.now)

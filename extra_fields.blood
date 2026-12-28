@@ -1,0 +1,70 @@
+namespace icebase
+
+struct FieldRule { kind: str, limit: str, pair: str, after: str, label: str }
+
+fn field_rule(spec: str) -> FieldRule {
+    let parts = split_first(spec," ")
+    let place = split_first(parts.before,"@")
+    let linked = split_first(place.before,"+")
+    let rule = split_first(linked.before,":")
+    FieldRule { kind: rule.before, limit: rule.after, pair: linked.after, after: place.after, label: parts.after }
+}
+
+fn field_error(key: str, spec: str) -> str {
+    if !begins(key,LOWER) || !fits(key,48,"$LOWER${DIGITS}_") || core_field(.Null,key,.Null,"",false) is .Some(_)
+        || core_field(.Null,key,.Null,"",true) is .Some(_) || one(key,"session_id crash_reports stall_reports") {
+        return "expected new field, lowercase letter then lowercase letters, digits or _, up to 48 bytes"
+    }
+    let rule = field_rule(spec)
+    let head = split_first(spec," ").before
+    if (head.contains("+") && rule.pair=="") || (head.contains("@") && rule.after=="") {
+        return "expected type[+partner][@position] label"
+    }
+    if rule.label.trim()=="" || rule.label.len()>80 { return "expected type and label of 1..80 bytes" }
+    if rule.after!="" && !("\n$ENVIRONMENT").contains("\n${rule.after}:") { return "expected @ followed by a built-in environment key" }
+    if rule.kind=="enum" {
+        let seen = ""
+        for choice in rule.limit.split(",") {
+            if one(choice,seen) { return "expected distinct enum choices" }
+            seen.push(" $choice")
+        }
+    }
+    let n = if fits(rule.limit,13,DIGITS) { std.num.parse_i64(rule.limit) ?? -1i64 } else { -1i64 }
+    let valid = match rule.kind {
+        "bool" => !head.contains(":")
+        "text" | "version" => n>=1 && n<=800
+        "int" | "oom" => n>=0 && n<=1099511627776
+        "enum" => fits(rule.limit,100,"$WORD,-.") && !rule.limit.starts_with(",") && !rule.limit.ends_with(",") && !rule.limit.contains(",,")
+        _ => false
+    }
+    if !valid { return "expected bool, text:1..800, version:1..800, int:0..1099511627776, oom:0..1099511627776 or enum:a,b and label" }
+    ""
+}
+
+fn oom(r: std.json.Value) -> bool {
+    string(r,"report_type")=="crash" && tags(string(r,"exception_class")).rest=="java.lang.OutOfMemoryError"
+}
+
+fn extra_fields(r: std.json.Value, id: str) -> bool needs { Settings } {
+    let fields = Settings.get(id,"fields","")
+    if fields=="" { return true }
+    for k in fields.split(" ") {
+        let rule = field_rule(Settings.get(id,"field.$k",""))
+        if rule.pair!="" && has(r,k)!=has(r,rule.pair) { return false }
+        if !has(r,k) { continue }
+        let v = field(r,k)
+        let s = v.as_str() ?? ""
+        let n = std.num.parse_i64(rule.limit) ?? 0i64
+        let valid = match rule.kind {
+            "bool" => v.is_bool()
+            "text" => printable(s,n.to_u64())
+            "version" => fits(s,n.to_u64(),"$WORD.+-")
+            "int" => between(v,0,n)
+            "oom" => oom(r) && between(v,0,n)
+            "enum" => one(s,rule.limit.replace(","," "))
+            _ => false
+        }
+        if !valid { return false }
+    }
+    true
+}

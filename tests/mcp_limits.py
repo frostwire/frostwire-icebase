@@ -10,7 +10,7 @@ from reports import CRASH
 from run import credentials, server
 
 
-args = Namespace(target='command', command=['./icebase'])
+args = Namespace(target='command', command=['./icebase', '--config', 'examples/frostwire.toml'])
 keys = credentials()
 for case in ('disabled', 'misconfigured'):
     with server(args, keys, case) as c:

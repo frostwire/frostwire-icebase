@@ -26,7 +26,11 @@ fn cutoff(value: str) -> str needs { Native } {
 
 // Filter on a single report, then summarize the whole issue. Limit the
 // expensive payload and breakdown lookups to the selected page.
-fn issue_page(f: IssueFilter) -> std.json.Value needs { Native } {
+fn issue_page(f: IssueFilter) -> std.json.Value needs { Settings, Native } {
+    let lexical = ""
+    for id in products().split(" ") {
+        if build_order(id)=="lexical" { lexical.push(" $id ") }
+    }
     query(c"WITH page AS MATERIALIZED (
         SELECT i.*,count(*) OVER () AS total FROM issues i
         WHERE (?1='' OR status=?1) AND last_seen_at>=?5 AND (?6='' OR fingerprint=?6)
@@ -43,12 +47,12 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Native } {
             'types',json_group_array(DISTINCT report_type),
             'builds',json((SELECT json_group_object(app_build,n) FROM (
                 SELECT app_build,count(*) AS n FROM reports WHERE issue_fingerprint=page.fingerprint
-                GROUP BY app_build ORDER BY CAST(app_build AS INTEGER),app_build))),
+                GROUP BY app_build ORDER BY CASE WHEN instr(?9,' '||platform||' ')=0 THEN CAST(app_build AS INTEGER) END,app_build))),
             'oldest',(SELECT payload_json FROM reports WHERE issue_fingerprint=page.fingerprint ORDER BY id LIMIT 1))
         FROM page JOIN reports ON issue_fingerprint=fingerprint
         GROUP BY fingerprint ORDER BY last_seen_at DESC,fingerprint",
         [f.status.clone(), f.build.clone(), f.os.clone(), f.platform.clone(), f.since.clone(),
-         f.fingerprint.clone(), "${f.limit}", "${f.offset}"])
+         f.fingerprint.clone(), "${f.limit}", "${f.offset}",lexical])
 }
 
 fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
@@ -74,15 +78,15 @@ fn set_status(fp: str, status: str) -> bool needs { Native } {
         [status.clone(), fp.clone()]) == 1
 }
 
-fn issue_by_id(fp: str) -> std.json.Value needs { Native } {
+fn issue_by_id(fp: str) -> std.json.Value needs { Settings, Native } {
     issue_page(IssueFilter {
         status: "", build: "", os: "", platform: "", since: "", fingerprint: fp.clone(), limit: 1
     })
 }
 
-fn build_list(platform: str) -> std.json.Value needs { Native } {
+fn build_list(platform: str) -> std.json.Value needs { Settings, Native } {
     query(c"SELECT json_object('build',app_build) FROM reports WHERE platform=?1
-        GROUP BY app_build ORDER BY CAST(app_build AS INTEGER) DESC,app_build DESC LIMIT 1024",[platform.clone()])
+        GROUP BY app_build ORDER BY CASE WHEN ?2='numeric' THEN CAST(app_build AS INTEGER) END DESC,app_build DESC LIMIT 1024",[platform.clone(),build_order(platform)])
 }
 
 fn os_counts(f: IssueFilter) -> std.json.Value needs { Native } {

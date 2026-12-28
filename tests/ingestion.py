@@ -123,7 +123,7 @@ def limits(c):
     c.report(dict(CRASH, stack_frames=frames('A'*60000+'.run')))
 
 
-args = Namespace(target='command', command=['./icebase'])
+args = Namespace(target='command', command=['./icebase', '--config', 'examples/frostwire.toml'])
 keys = credentials()
 for name, case in [('files', files), ('existing', existing), ('legacy', legacy), ('issues', issues),
                    ('settlement', settlement), ('unavailable', unavailable), ('disabled', no_key),

@@ -64,7 +64,7 @@ fn permit_login() -> bool needs { Native, std.sys.Clock } {
         && run(c"INSERT INTO attempts SELECT ?1 WHERE (SELECT count(*) FROM attempts)<5",["$ms"]) == 1
 }
 
-fn authenticate(v: Visit) -> http.Response needs { Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
+fn authenticate(v: Visit) -> http.Response needs { Settings, Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
     if !database(LIVE) { return unavailable() }
     let s = current(v)
     if s.id == "" { return unavailable() }

@@ -23,15 +23,16 @@ check: version
 test: version
 	@set -e; file=$$(mktemp "$$PWD/.vectors.XXXXXX"); trap 'rm -f "$$file"' EXIT; \
 	PYTHONPATH=tests/parity python3 tests/vectors.py > "$$file"; \
-	ICEBASE_TITLE_VECTORS="$$file" BLOOD_NO_VERDICT_CACHE=1 $(BLOOD) test --frozen
+	ICEBASE_TEST_CONFIG=examples/frostwire.toml ICEBASE_TITLE_VECTORS="$$file" BLOOD_NO_VERDICT_CACHE=1 $(BLOOD) test --frozen
 
 parity: build
 	@set -e; for c in $(CASES); do \
-		python3 tests/parity/run.py --target command --only $$c -- ./icebase; \
+		python3 tests/parity/run.py --target command --only $$c -- ./icebase --config examples/frostwire.toml; \
 	done
 	python3 tests/ingestion.py
 	python3 tests/mcp_limits.py
 	python3 tests/dashboard.py
+	python3 tests/settings.py
 
 gates: check test parity
 

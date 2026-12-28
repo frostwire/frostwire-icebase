@@ -44,15 +44,20 @@ fn wait_label(cls: str, method: str) -> (u64, str) {
     (std.u64.MAX, "")
 }
 
-fn priority(cls: str, method: str, strict: bool) -> u8 {
-    if method.starts_with("access$$") || cls.starts_with(REPORTER) { return 0 }
-    if prefixed(cls, "com.frostwire. com.limegroup. org.limewire.") { return 3 }
+fn priority(cls: str, method: str, strict: bool, packages: str, reporters: str, legacy: bool) -> u8 {
+    if method.starts_with("access$$") || prefixed(cls,reporters) { return 0 }
+    if prefixed(cls, packages) { return 4 }
+    if !legacy && !prefixed(cls,"java. javax. sun. jdk. com.sun. jakarta. org.springframework. org.apache.catalina. org.apache.tomcat. org.eclipse.jetty. io.netty. io.vertx. io.undertow. io.quarkus. io.micronaut. reactor. org.jboss. org.apache.coyote. org.glassfish. android. androidx.") { return 3 }
     if strict && prefixed(cls, "javax.swing. java.awt. sun.swing.") { return 2 }
     if prefixed(cls, "jdk.internal. sun.nio.ch. java.util.concurrent.locks. java.util.concurrent.ForkJoinPool java.lang.invoke. java.lang.reflect. java.security.AccessController") { return 0 }
     1
 }
 
-fn frame_title(r: std.json.Value, strict: bool) -> str {
+fn frame_title(r: std.json.Value, strict: bool) -> str needs { Settings } {
+    let id = string(r,"platform")
+    let packages = Settings.get(id,"packages","")
+    let reporters = Settings.get(id,"reporters","")
+    let legacy = Settings.get(id,"frames","java")=="legacy"
     let best = 0u8
     let title = ""
     let wait = ""
@@ -61,13 +66,13 @@ fn frame_title(r: std.json.Value, strict: bool) -> str {
         let cls = string(f, "class")
         let method = string(f, "method")
         if cls == "" || method == "" { continue }
-        if strict && dispatch(cls) { break }
-        let score = priority(cls, method, strict)
+        if strict && legacy && dispatch(cls,reporters) { break }
+        let score = priority(cls, method, strict,packages,reporters,legacy)
         if score > best {
             best = score
             title = "${simple(cls)}.${method_name(method)}"
             if strict && wait != "" { title.push(" ($wait)") }
-            if best == 3 { break }
+            if best == 4 { break }
             if wait == "" { wait = title.clone() }
         }
         if strict {

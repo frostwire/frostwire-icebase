@@ -10,7 +10,7 @@ fn problem(status: u16, code: str) -> http.Response {
     http.Response.json(status, Problem { error: code.clone() })
 }
 
-fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, std.sys.Random, std.sys.Env, std.sys.Clock } {
+fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings, Native, std.sys.Random, std.sys.Env, std.sys.Clock } {
     let path = std.text.from_utf8_slice(req.path()) ?? ""
     let header = req.header("Content-Type") ?? ""
     let media = std.text.ascii_lower_str(split_first(header, ";").before.trim())
@@ -19,7 +19,7 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, 
     if path == "/admin.php" { return protected_page(admin(req,now,media)) }
     if path == "/admin.css" || path == "/admin.js" {
         if req.method() != .Get && req.method() != .Head { return http.Response.empty(405) }
-        if path == "/admin.css" { return protected_page(http.Response.text(200,STYLE.clone()).with_content_type("text/css")) }
+        if path == "/admin.css" { return protected_page(http.Response.text(200,stylesheet()).with_content_type("text/css")) }
         return protected_page(http.Response.text(200,SCRIPT.clone()).with_content_type("text/javascript"))
     }
     let presence = path == "/presence.php"
@@ -31,6 +31,9 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, 
     if !json { return problem(415, "unsupported_media_type") }
     if oversized { return problem(413, "request_too_large") }
     let body = parse_body(raw, if presence { 3 } else { 7 })
+    if has(body,"platform") && !product(string(body,"platform")) && Settings.get("","errors","specific")=="specific" {
+        return problem(400,"unknown_application")
+    }
     if presence {
         if !valid_presence(body) { return problem(400, "invalid_presence") }
         if heartbeat(body, now) { return http.Response.json(200, Accepted { accepted: true }) }
@@ -41,7 +44,7 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, 
     problem(503, "temporarily_unavailable")
 }
 
-layer App.Icebase: http.App needs { Native, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+layer App.Icebase: http.App needs { Settings, Native, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Post, "/", 0)?
         b.add(.Post, "/presence.php", 1)?
@@ -57,12 +60,31 @@ layer App.Icebase: http.App needs { Native, std.sys.Random, std.sys.Env, std.sys
     }
 }
 
+fn fail_start(reason: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes(std.bytes.of_str("icebase: $reason\n"))?
+    1
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, Native, App.Icebase } {
-        let port = std.num.parse_u16(std.sys.Env.var("ICEBASE_PORT") ?? "8787") ?? 0u16
-        if port == 0 { return 1 }
-        let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
-        http.serve_with(port, options, { _ => .Continue })?
-        0
+    provide { std.sys.Host, Native } {
+        let args = std.os.args()
+        let command = args.get(0) ?? ""
+        let check = command=="check-config"
+        let i = if check || command=="serve" { 1u64 } else { 0u64 }
+        if args.len()!=i && (args.len()!=i+2 || (args.get(i) ?? "")!="--config") {
+            return fail_start("expected [serve|check-config] [--config FILE]")?
+        }
+        let path = args.get(i+1) ?? "/etc/icebase/icebase.toml"
+        let config = read_settings(path,args.len()==i)
+        if config.error!="" { return fail_start(config.error)? }
+        provide { Settings.File(config.values), App.Icebase } {
+            let value = std.sys.Env.var("ICEBASE_PORT") ?? Settings.get("","port","8787")
+            let port = std.num.parse_u16(value) ?? 0u16
+            if port == 0 { return fail_start("ICEBASE_PORT: expected integer 1..65535")? }
+            if check { return 0 }
+            let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
+            http.serve_with(port, options, { _ => .Continue })?
+            0
+        }
     }
 }

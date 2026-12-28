@@ -8,8 +8,8 @@ fn range_name(span: str) -> str {
     }
 }
 
-fn release_html(metrics: std.json.Value, platform: str, span: str) -> str {
-    let name = std.text.ascii_upper_str(product_name(platform))
+fn release_html(metrics: std.json.Value, platform: str, span: str) -> str needs { Settings } {
+    let name = html(std.text.ascii_upper_str(product_name(platform)))
     let out = "<section class=\"release-metrics\" aria-labelledby=\"release-metrics-title\">
     <div class=\"release-heading\">
         <div><span class=\"eyebrow\">$name</span><h2 id=\"release-metrics-title\">Release metrics</h2></div>
@@ -19,7 +19,7 @@ fn release_html(metrics: std.json.Value, platform: str, span: str) -> str {
     }
     out.push("</nav>\n    </div>\n    ")
     if number(field(first_row(metrics),"window"),"n")==0 {
-        out.push("        <p class=\"panel empty\">No sessions in the last ${range_name(span)}. Release metrics come from the presence heartbeat of FrostWire builds that send their version.</p>
+        out.push("        <p class=\"panel empty\">No sessions in the last ${range_name(span)}. Release metrics come from the presence heartbeat of ${html(Settings.get(platform,"empty_name",product_name(platform)))} builds that send their version.</p>
     ")
     } else { out.push(release_grid(metrics,platform)) }
     out.push("</section>\n")
@@ -35,7 +35,7 @@ fn delta(now: Rate, before: Rate) -> str {
     "<small>$sign$diff pts compared to 1 day prior</small>"
 }
 
-fn legend(axis: Axis, row: std.json.Value, kind: str) -> str {
+fn legend(axis: Axis, row: std.json.Value, kind: str) -> str needs { Settings } {
     let points = field(row,"points")
     let latest = point_rate(axis,points,axis.last,kind)
     let prev = point_rate(axis,points,axis.before,kind)
@@ -49,8 +49,9 @@ fn legend(axis: Axis, row: std.json.Value, kind: str) -> str {
 "
 }
 
-fn card(axis: Axis, kind: str) -> str {
-    let cli = axis.platform=="cli"
+fn card(axis: Axis, kind: str) -> str needs { Settings } {
+    let id = axis.platform
+    let edt = edt_wording(id)
     let hourly = axis.period=="hour"
     let period = axis.period
     let title = "Active sessions"
@@ -65,7 +66,7 @@ fn card(axis: Axis, kind: str) -> str {
     if kind=="share" {
         let n = grouped_count(number(field(axis.totals,axis.last),"n"))
         let unit = if hourly { "this hour" } else { "today" }
-        let app = if cli { "engine" } else { "app" }
+        let app = Settings.get(id,"session_unit","app")
         note = "$n sessions $unit. Share of all sessions per $period; a session is one run of the $app, not a user."
     } else {
         cls = " "
@@ -75,12 +76,14 @@ fn card(axis: Axis, kind: str) -> str {
         empty = "No session has reported its $kind count yet."
         if kind=="stall" {
             cls = " release-card-full"
-            title = if cli { "Stall-free sessions" } else { "EDT stall-free sessions" }
-            event = if cli { "stall report (a request to the engine, or its own upkeep, was stuck for 30 seconds or more)" }
-                else { "EDT stall report (the window was unresponsive for 5 seconds or more)" }
-            let version = if cli { "fw 0.1.3 and later" } else { "FrostWire 7.1.5 and later" }
-            since = ", $version"
-            empty.push(" Only $version send it.")
+            title = if edt { "EDT stall-free sessions" } else { "Stall-free sessions" }
+            event = Settings.get(id,"stall_description",if edt { "EDT stall report" } else { "stall report" })
+            let first = Settings.get(id,"freeze_since","")
+            if first!="" {
+                let version = "${Settings.get(id,"short_name",product_name(id))} $first and later"
+                since = ", $version"
+                empty.push(" Only $version send it.")
+            }
         }
         note = "Sessions that sent no $event, per $period. Only builds that report their $kind count are included$since"
         if hourly { note.push("; the headline counts each session once per hour it ran") }
@@ -94,7 +97,7 @@ fn card(axis: Axis, kind: str) -> str {
             <div class=\"release-body\">
 "
     if kind!="share" { out.push("                ") }
-    if rows.len()==0 { out.push("<p class=\"empty\">$empty</p>") }
+    if rows.len()==0 { out.push("<p class=\"empty\">${html(empty)}</p>") }
     else {
         let svg_title = if kind=="share" { "Share of active sessions" } else { title.clone() }
         out.push("                <div class=\"release-chart\" data-chart=\"${chart_json(axis,rows,kind)}\">${chart_svg(axis,rows,kind,svg_title)}<div class=\"chart-tooltip\" hidden></div></div>
@@ -108,7 +111,7 @@ fn card(axis: Axis, kind: str) -> str {
     out
 }
 
-fn session_table(axis: Axis) -> str {
+fn session_table(axis: Axis) -> str needs { Settings } {
     let unit = if axis.period=="hour" { "Hour" } else { "Day" }
     let out = "    <details class=\"panel release-table\">
         <summary>Table view</summary>
@@ -137,7 +140,7 @@ fn session_table(axis: Axis) -> str {
     out
 }
 
-fn release_grid(metrics: std.json.Value, platform: str) -> str {
+fn release_grid(metrics: std.json.Value, platform: str) -> str needs { Settings } {
     let axis = chart_axis(metrics,platform)
     let share = card(axis,"share")
     let crash = card(axis,"crash")

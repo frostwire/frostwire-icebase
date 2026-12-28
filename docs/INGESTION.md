@@ -1,7 +1,10 @@
 # Reports, presence, MCP and dashboard
 
 Run `make gates` to check, test, build and run parity. Start the release
-binary with `./icebase`. It listens on loopback. Set `ICEBASE_PORT`
+binary with `./icebase` or `./icebase serve`. See the [settings manual](SETTINGS.md)
+for `/etc/icebase/icebase.toml` and the `--config FILE` override. Run
+`./icebase check-config` with the same override before restarting.
+The listener stays on loopback. Set `ICEBASE_PORT`
 (default 8787) and `ICEBASE_DATA_DIR` (default current directory).
 The directory must already exist. Use the same persistent, randomly
 generated presence key across restarts. See [PARITY.md](PARITY.md) for
@@ -19,6 +22,24 @@ have a separate 64 KiB application limit. The two persistent databases
 open lazily. A private in-memory SQLite database holds live counts
 and two-hour deduplication keys. Its page budget is 32 MiB. At capacity,
 a failed insert returns 503. A restart clears live state.
+
+## Choosing an application
+
+Send the registered id in `platform` on both endpoints. The no-file id is
+`app`. A new id requires a settings change and restart. Use `product` for
+that same id when filtering issues or requesting metrics. The server,
+desktop and Android kinds use the [JVM fields](PARITY.md#desktop-and-android).
+Native uses the [CLI fields](PARITY.md#cli). The inventory describes the
+compatibility configuration. Report version and build grammars, extra fields,
+stall filters and labels depend on your file. A new server application can
+send today's crash, strictmode and watchdog reports. The planned client
+adapters and request counters are outside that protocol.
+
+The original SQLite databases open in place with
+`./icebase serve --config examples/frostwire.toml`. No conversion is needed.
+Keep the same data directory and presence key. Application registration
+controls ingestion. Dashboard credentials and MCP tokens still cover the
+whole database, including historical reports.
 
 ## Dashboard
 
@@ -115,6 +136,8 @@ The runner selects whole cases. [Dashboard checks](../tests/dashboard.py)
 cover cookie rotation, expiry, failed attempts, paging, headers and escaping. [Extra MCP checks](../tests/mcp_limits.py)
 exercise disabled credentials, storage loss and input boundaries.
 [Ingestion checks](../tests/ingestion.py) exercise storage directly.
+[Settings tests](../tests/settings.py) exercise startup failures, defaults,
+two Java applications, escaped output and a source scan.
 These tests are counted separately from parity.
 
 After building, `python3 -B tests/memory.py` samples RSS before and after

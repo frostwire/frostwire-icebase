@@ -33,11 +33,10 @@ fn frames(v: std.json.Value, cli: bool) -> bool {
     true
 }
 
-fn cli_field(k: str, v: std.json.Value, crash: bool) -> bool {
+fn cli_field(k: str, v: std.json.Value, crash: bool) -> Option<bool> {
     let s = v.as_str() ?? ""
-    match k {
-        "app_version" | "os_version" | "libtorrent_version" | "i2p_version" => fits(s, 32, "$WORD.+-")
-        "app_build" => fits(s, 9, DIGITS)
+    let valid = match k {
+        "os_version" => fits(s, 32, "$WORD.+-")
         "os_name" => one(s, "windows macos linux other")
         "os_arch" => fits(s, 32, "$LOWER${DIGITS}_")
         "process" => one(s, "engine command")
@@ -47,36 +46,29 @@ fn cli_field(k: str, v: std.json.Value, crash: bool) -> bool {
         "panic_file" => crash && source_file(s)
         "panic_line" => crash && between(v, 0, 10000000)
         "panic_kind" => crash && one(s, "unwrap_none unwrap_err index_out_of_bounds slice char_boundary overflow divide_by_zero borrow assertion unreachable thread other")
-        _ => false
+        _ => return .None
     }
+    .Some(valid)
 }
 
-fn java_field(r: std.json.Value, k: str, v: std.json.Value, kind: str) -> bool {
+fn java_field(r: std.json.Value, k: str, v: std.json.Value, kind: str) -> Option<bool> {
     let s = v.as_str() ?? ""
     let crash = kind == "crash"
     let strict = kind == "strictmode"
-    match k {
-        "app_version" | "app_build" | "os_arch" | "telluride_build" => printable(s, 32)
-        "os_name" | "os_version" | "runtime_version" | "jre_version" | "java_vendor" | "jlibtorrent_version" => printable(s, 64)
+    let valid = match k {
+        "os_arch" => printable(s, 32)
+        "os_name" | "os_version" | "runtime_version" | "jre_version" | "java_vendor" => printable(s, 64)
         "cpu_count" => printable(s, 8)
         "max_memory_mb" => printable(s, 16)
-        "text_warmup_failure" => printable(s, 800)
         "memory_bucket" => one(s, "lt_128m 128_512m 512m_2g gte_2g")
         "thread_count" | "thread_peak" => between(v, 0, 1000000)
         "heap_used_mb" | "thread_stack_mb" => between(v, 0, 1048576)
         "thread_groups" => groups(v, false)
-        "warmup_done" | "performance_mode_auto" => v.is_bool()
-        "warmup_ms" => between(v, 0, 86400000)
-        "performance_mode" => one(s, "full lite")
         "missed_heartbeats" => kind == "watchdog" && between(v, 1, 100)
         "exception_class" | "cause_class" => crash && printable(s, 200)
         "cause_frames" => crash && frames(v, false)
         "missing_class" => crash && binary_name(s) && one(tags(string(r, "exception_class")).rest, "java.lang.NoClassDefFoundError java.lang.ClassNotFoundException")
-        "oom_kind" | "local_index_torrents" | "local_index_files_json_bytes" => {
-            if !crash || tags(string(r, "exception_class")).rest != "java.lang.OutOfMemoryError" { return false }
-            if k == "oom_kind" { return one(s, "heap gc_overhead metaspace compressed_class native_thread direct_buffer array_size other") }
-            string(r, "platform") == "desktop" && between(v, 0, if k == "local_index_torrents" { 100000000 } else { 1099511627776 })
-        }
+        "oom_kind" => oom(r) && one(s, "heap gc_overhead metaspace compressed_class native_thread direct_buffer array_size other")
         "violation_class" => strict && printable(s, 200)
         "violation_count" => strict && between(v, 1, 1000)
         "gc_count" => strict && between(v, 0, 1000000)
@@ -87,8 +79,9 @@ fn java_field(r: std.json.Value, k: str, v: std.json.Value, kind: str) -> bool {
         "system_cpu_pct" => strict && between(v, 0, 100)
         "phys_free_mb" => strict && between(v, 0, 1099511627776)
         "cpu_threads" => strict && groups(v, true)
-        _ => false
+        _ => return .None
     }
+    .Some(valid)
 }
 
 fn required(r: std.json.Value, names: str) -> bool {
@@ -96,12 +89,13 @@ fn required(r: std.json.Value, names: str) -> bool {
     true
 }
 
-fn valid_report(r: std.json.Value) -> bool {
+fn valid_report(r: std.json.Value) -> bool needs { Settings } {
     if r.len() > 64 { return false }
     let kind = string(r, "report_type")
     let platform = string(r, "platform")
-    let cli = platform == "cli"
+    let cli = app_kind(platform)=="native"
     if !product(platform) || !required(r, "schema_version app_version app_build report_nonce") { return false }
+    if !valid_release(r,false) || !extra_fields(r,platform) { return false }
     if cli {
         if !required(r, "process os_name os_arch") { return false }
         if kind == "stall" {
@@ -116,8 +110,6 @@ fn valid_report(r: std.json.Value) -> bool {
             _ => false
         }
         if !complete || has(r, "cause_class") != has(r, "cause_frames")
-            || has(r, "warmup_done") != has(r, "warmup_ms")
-            || has(r, "performance_mode") != has(r, "performance_mode_auto")
             || has(r, "gc_count") != has(r, "gc_time_ms")
             || has(r, "gc_count") != has(r, "gc_window_ms") { return false }
     }
@@ -125,17 +117,23 @@ fn valid_report(r: std.json.Value) -> bool {
         for i in 0..keys.len() {
             let k = keys.get(i)
             let v = values.get(i)
-            let ok = match k {
-                "schema_version" => between(v, 1, 1)
-                "report_type" | "platform" => true
-                "report_nonce" => hex_id(v.as_str() ?? "")
-                "uptime_s" => between(v, 0, 315360000)
-                "stack_frames" => one(kind, "strictmode crash") && frames(v, cli)
-                _ => if cli { cli_field(k, v, kind == "crash") } else { java_field(r, k, v, kind) }
-            }
+            let ok = core_field(r,k,v,kind,cli) ?? one(k,Settings.get(platform,"fields",""))
             if !ok { return false }
         }
         return true
     }
     false
+}
+
+// None means unclaimed. An invalid built-in can never be redefined by an app.
+fn core_field(r: std.json.Value,k: str,v: std.json.Value,kind: str,cli: bool) -> Option<bool> {
+    let valid = match k {
+        "schema_version" => between(v,1,1)
+        "report_type" | "platform" | "app_version" | "app_build" => true
+        "report_nonce" => hex_id(v.as_str() ?? "")
+        "uptime_s" => between(v,0,315360000)
+        "stack_frames" => one(kind,"strictmode crash") && frames(v,cli)
+        _ => if cli { return cli_field(k,v,kind=="crash") } else { return java_field(r,k,v,kind) }
+    }
+    .Some(valid)
 }

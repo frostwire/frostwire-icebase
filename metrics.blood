@@ -32,7 +32,7 @@ fn roll_up(now: i64) -> bool needs { Native } {
         && run(c"DELETE FROM session_hours WHERE hour < ?1", [yesterday[0..10].clone()]) >= 0)
 }
 
-fn record(r: std.json.Value, now: i64, hash: str, platform: str) -> bool needs { Native, std.sys.Env } {
+fn record(r: std.json.Value, now: i64, hash: str, platform: str) -> bool needs { Settings, Native, std.sys.Env } {
     let hour = stamp(now)[0..13].clone()
     let crash = if number(r, "crash_reports") > 0 { "1" } else { "0" }
     let known = if has(r, "stall_reports") { "1" } else { "0" }
@@ -46,8 +46,8 @@ fn record(r: std.json.Value, now: i64, hash: str, platform: str) -> bool needs {
     if fresh == 0 && due == 0 { return true }
     if !database(METRICS) { return false }
     if fresh == 1 {
-        let version = field(r, "app_version").as_str() ?? "unknown"
-        let build = field(r, "app_build").as_str() ?? "unknown"
+        let version = field(r, "app_version").as_str() ?? unknown_release(platform)
+        let build = field(r, "app_build").as_str() ?? unknown_release(platform)
         if run(c"INSERT INTO session_hours(hour,session_hash,platform,app_version,app_build,crashed,stall_known,stalled)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(hour,session_hash) DO UPDATE SET
             crashed=max(crashed,excluded.crashed),stall_known=max(stall_known,excluded.stall_known),

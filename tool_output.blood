@@ -46,7 +46,7 @@ fn os_list(row: std.json.Value) -> str {
     out
 }
 
-fn issue_list(rows: std.json.Value) -> str {
+fn issue_list(rows: std.json.Value) -> str needs { Settings } {
     if rows.is_null() { return "" }
     let total = if rows.len() > 0 { number(first_row(rows), "total") } else { 0i64 }
     let json = "{\"total\":$total,\"returned\":${rows.len()},\"issues\":["

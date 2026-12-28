@@ -8,7 +8,7 @@ fn history_link(pos: i64, enabled: bool, url: str, newer: bool) -> str {
     "<a class=\"report-nav-button $cls\" href=\"$href\" aria-label=\"$label report\">$arrow</a>"
 }
 
-fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str needs { Native } {
+fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str needs { Settings, Native } {
     if report.is_null() { return "<p class=\"empty\">No reports found.</p>" }
     let prev = history_link(pos-1,pos>0,url,true)
     let next = history_link(pos+1,pos+1<count,url,false)
@@ -25,12 +25,12 @@ fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str ne
     let pretty = std.json.encode_pretty_with(details,std.json.PrettyOptions { indent: 4, escape_non_ascii: true })
     let out = "                                            <nav class=\"report-nav\" aria-label=\"Report history\">$prev<span>Report ${pos+1} of $count</span>$next</nav>
                                                 <article class=\"report\"><div class=\"report-meta\"><strong>$version ($build)</strong><span>$platform / $kind / ${html(received)}</span></div><dl class=\"report-environment\">"
-    for spec in ENVIRONMENT.lines() {
+    for spec in environment(string(details,"platform")).lines() {
         let pair = split_first(spec,":")
         let v = field(details,pair.before)
         if !v.is_null() {
             let value = html(environment_value(pair.before,v))
-            out.push("<div><dt>${pair.after}</dt><dd>$value</dd></div>")
+            out.push("<div><dt>${html(pair.after)}</dt><dd>$value</dd></div>")
         }
     }
     out.push("</dl><div class=\"report-tabs\" role=\"tablist\" aria-label=\"Report representation\"><button type=\"button\" class=\"report-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"trace-$id\" data-report-panel=\"trace-$id\">Stack trace</button><button type=\"button\" class=\"report-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"json-$id\" data-report-panel=\"json-$id\">JSON</button></div><pre id=\"trace-$id\" class=\"report-panel\" role=\"tabpanel\">${html(stack_trace(details))}</pre><pre id=\"json-$id\" class=\"report-panel\" role=\"tabpanel\" hidden>${html(pretty)}</pre></article>
@@ -38,7 +38,7 @@ fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str ne
     out
 }
 
-fn issue_detail(issue: std.json.Value, report: std.json.Value, pos: i64, url: str, csrf: str) -> str needs { Native } {
+fn issue_detail(issue: std.json.Value, report: std.json.Value, pos: i64, url: str, csrf: str) -> str needs { Settings, Native } {
     let oldest = title_report(issue)
     let title = html(issue_title(oldest,false))
     let raw = html(issue_title(oldest,true))

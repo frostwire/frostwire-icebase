@@ -102,7 +102,7 @@ fn reopen(query: [u8]) -> http.Response {
     page(200,"<!doctype html><title>Icebase Admin</title><meta http-equiv=\"refresh\" content=\"0; url=$url\"><a href=\"$url\">Open Icebase</a>")
 }
 
-fn admin(req: http.Request, now: i64, media: str) -> http.Response needs { Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
+fn admin(req: http.Request, now: i64, media: str) -> http.Response needs { Settings, Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let post = req.method() == .Post
     if !post && req.method() != .Get { return http.Response.empty(405) }
     if !same_site(req) {

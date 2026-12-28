@@ -16,7 +16,7 @@ from reports import CRASH
 from run import credentials, server
 from storage import large_filter
 
-args = Namespace(target='command', command=['./icebase'])
+args = Namespace(target='command', command=['./icebase', '--config', 'examples/frostwire.toml'])
 keys = credentials()
 path = '/admin.php'
 

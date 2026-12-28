@@ -68,7 +68,7 @@ fn point_rate(axis: Axis, points: std.json.Value, key: str, kind: str) -> Rate {
     metric(field(points,key),kind,number(field(axis.totals,key),"n"))
 }
 
-fn chart_json(axis: Axis, rows: buf<std.json.Value>, kind: str) -> str {
+fn chart_json(axis: Axis, rows: buf<std.json.Value>, kind: str) -> str needs { Settings } {
     let out = "{\"labels\":["
     let comma = ""
     for key in axis.buckets.view_of() {

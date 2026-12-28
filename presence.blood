@@ -1,41 +1,38 @@
 namespace icebase
 
-fn valid_presence(r: std.json.Value) -> bool {
+fn valid_presence(r: std.json.Value) -> bool needs { Settings } {
     if !hex_id(string(r, "session_id")) { return false }
-    if r.len() == 1 { return true }
+    if r.len() == 1 { return Settings.get("","legacy_presence","first")=="first" }
     if !product(string(r, "platform")) || !between(field(r, "crash_reports"), 0, 1000) { return false }
-    for k in ["app_version", "app_build"] {
-        let s = string(r, k)
-        if s == "unknown" || !release_token(s) { return false }
-    }
+    if !valid_release(r,true) { return false }
     if has(r, "stall_reports") { return r.len() == 6 && between(field(r, "stall_reports"), 0, 1000) }
     r.len() == 5
 }
 
-fn audience(platform: str) -> str { if platform == "cli" { "cli" } else { "desktop" } }
+fn audience(platform: str) -> str needs { Settings } { Settings.get(platform,"live_group",platform) }
 
 fn expire(now: i64) -> bool needs { Native } {
     run(c"DELETE FROM active WHERE seen <= ?1", ["${now-1800}"]) >= 0
 }
 
-fn live_counts(platform: str, now: i64) -> (i64, i64) needs { Native, std.sys.Env } {
+fn live_counts(platform: str, now: i64) -> (i64, i64) needs { Settings, Native, std.sys.Env } {
     if !database(LIVE) || !expire(now) { return (0, 0) }
     let short = run(c"SELECT count(*) FROM active WHERE product=?1 AND seen>=?2", [audience(platform), "${now-300}"])
     let long = run(c"SELECT count(*) FROM active WHERE product=?1", [audience(platform)])
     (short, long)
 }
 
-fn refresh(platform: str, hash: str, now: i64) -> bool needs { Native, std.sys.Env } {
+fn refresh(platform: str, hash: str, now: i64) -> bool needs { Settings, Native, std.sys.Env } {
     database(LIVE) && expire(now)
     && run(c"INSERT OR REPLACE INTO active VALUES(?1,?2,?3)", [audience(platform), hash.clone(), "$now"]) == 1
 }
 
-fn heartbeat(r: std.json.Value, now: i64) -> bool needs { Native, std.sys.Env } {
+fn heartbeat(r: std.json.Value, now: i64) -> bool needs { Settings, Native, std.sys.Env } {
     let key = secret("ICEBASE_PRESENCE_HASH_KEY_B64")
     let n = key.len()
     let hash = if n >= 32 { hash_hex(string(r, "session_id"), key) } else { "" }
     Native.clear(mut key.items.slice_mut(0, n))
-    let platform = field(r, "platform").as_str() ?? "desktop"
+    let platform = field(r, "platform").as_str() ?? primary()
     hash != "" && refresh(platform, hash, now)
     && (!available() || record(r, now, hash, platform))
 }

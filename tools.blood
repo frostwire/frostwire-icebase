@@ -16,7 +16,7 @@ fn default_int(args: std.json.Value, name: str, fallback: i64) -> i64 {
     if field(args, name).is_null() { fallback } else { number(args, name) }
 }
 
-fn call_tool(params: std.json.Value, now: i64) -> str needs { Native, std.sys.Env } {
+fn call_tool(params: std.json.Value, now: i64) -> str needs { Settings, Native, std.sys.Env } {
     let name = string(params, "name")
     let args = field(params, "arguments")
     if !optional_map(args) { return "invalid" }
@@ -31,7 +31,7 @@ fn call_tool(params: std.json.Value, now: i64) -> str needs { Native, std.sys.En
             let words = match k {
                 "status" => STATUSES
                 "os" => SYSTEMS
-                "product" => PRODUCTS
+                "product" => products()
                 _ => RANGES
             }
             if !one(string(args,k), words) { return invalid_arg("$k must be one of: ${words.replace(" ",", ")}") }
@@ -47,9 +47,10 @@ fn call_tool(params: std.json.Value, now: i64) -> str needs { Native, std.sys.En
     "invalid"
 }
 
-fn list_tool(args: std.json.Value) -> str needs { Native } {
+fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
     let build = string(args, "build")
-    if !field(args,"build").is_null() && !fits(build, 9, DIGITS) {
+    if !field(args,"build").is_null() && !release_value(Settings.get("","mcp_build","token"),build) {
+        if !digit_filter() { return invalid_arg("build must be 1..32 letters, digits, dots, hyphens or underscores") }
         return invalid_arg("build must be a build number, e.g. \"333\"")
     }
     let since = ""
@@ -67,7 +68,7 @@ fn list_tool(args: std.json.Value) -> str needs { Native } {
 
 fn prefix_ok(p: str) -> bool { p.len() >= 8 && fits(p, 64, "0123456789abcdef") }
 
-fn get_tool(args: std.json.Value) -> str needs { Native } {
+fn get_tool(args: std.json.Value) -> str needs { Settings, Native } {
     let p = string(args, "fingerprint")
     if !prefix_ok(p) { return invalid_arg("fingerprint must be at least 8 hex characters") }
     let found = resolve(p)
@@ -122,10 +123,10 @@ fn change_tool(args: std.json.Value) -> str needs { Native } {
     tool_text(out, false)
 }
 
-fn metrics_tool(args: std.json.Value, now: i64) -> str needs { Native, std.sys.Env } {
+fn metrics_tool(args: std.json.Value, now: i64) -> str needs { Settings, Native, std.sys.Env } {
     let top = default_int(args,"top",3)
     if top < 1 || top > 8 { return invalid_arg("top must be between 1 and 8") }
-    let platform = field(args,"product").as_str() ?? "desktop"
+    let platform = field(args,"product").as_str() ?? primary()
     let span = field(args,"range").as_str() ?? "24h"
     let rows = release_series(platform, span, top, now)
     if rows.is_null() { return "" }

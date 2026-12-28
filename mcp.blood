@@ -21,7 +21,7 @@ fn rpc_error(id: str, code: i32, message: str) -> http.Response {
 
 fn optional_map(v: std.json.Value) -> bool { v.is_null() || ((v.is_array() || v.is_object()) && v.len() <= 64) }
 
-fn rpc_dispatch(msg: std.json.Value, now: i64) -> http.Response needs { Native, std.sys.Env } {
+fn rpc_dispatch(msg: std.json.Value, now: i64) -> http.Response needs { Settings, Native, std.sys.Env } {
     let method = field(msg, "method")
     let key = field(msg, "id")
     if msg.len() > 64 || string(msg, "jsonrpc") != "2.0" || !method.is_str()
@@ -45,7 +45,7 @@ fn rpc_dispatch(msg: std.json.Value, now: i64) -> http.Response needs { Native, 
     http.Response.text(200, move body).with_content_type("application/json")
 }
 
-fn mcp(req: http.Request, now: i64, json: bool) -> http.Response needs { Native, std.sys.Env } {
+fn mcp(req: http.Request, now: i64, json: bool) -> http.Response needs { Settings, Native, std.sys.Env } {
     let digest = mcp_digest()
     if digest == "" { return problem(503, "mcp_disabled") }
     if (req.header("Origin") ?? "") != "" { return problem(403, "forbidden_origin") }

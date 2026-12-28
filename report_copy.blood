@@ -4,25 +4,14 @@ const ENVIRONMENT: str = "os_name:OS
 os_version:OS version
 os_arch:Architecture
 process:Process
-libtorrent_version:libtorrent
-i2p_version:frostwire-i2p
 jre_version:JRE
 java_vendor:Java vendor
-jlibtorrent_version:jlibtorrent
-telluride_build:Telluride
 cpu_count:CPUs
 max_memory_mb:Max memory (MB)
 uptime_s:Uptime (s)
-warmup_done:Warm-up finished
-warmup_ms:Warm-up time (ms)
-performance_mode:Performance mode
-performance_mode_auto:Performance mode chosen automatically
 heap_used_mb:Heap used (MB)
 oom_kind:Out of memory in
-local_index_torrents:Local index torrents
-local_index_files_json_bytes:Local index file lists (bytes)
 missing_class:Missing class
-text_warmup_failure:Text warm-up failure
 gc_window_ms:GC window (ms)
 gc_count:GCs in window
 gc_time_ms:GC time in window (ms)
@@ -35,6 +24,26 @@ thread_count:Threads
 thread_peak:Peak threads
 thread_stack_mb:Thread stacks reserved (MB)
 thread_groups:Largest thread groups"
+
+fn environment(id: str) -> str needs { Settings } {
+    let fields = Settings.get(id,"fields","")
+    if fields=="" { return ENVIRONMENT.clone() }
+    let inserts = std.Map.new<str,str>()
+    for k in fields.split(" ") {
+        let spec = field_rule(Settings.get(id,"field.$k",""))
+        let lines = inserts.get_cloned(spec.after) ?? ""
+        lines.push("\n$k:${spec.label}")
+        inserts.insert(spec.after,move lines)
+    }
+    let out = ""
+    for line in ENVIRONMENT.lines() {
+        if out!="" { out.push("\n") }
+        out.push(line)
+        out.push(inserts.get_cloned(split_first(line,":").before) ?? "")
+    }
+    out.push(inserts.get_cloned("") ?? "")
+    out
+}
 
 fn environment_value(key: str, value: std.json.Value) -> str {
     if value.is_bool() { return if value.encode() == "true" { "yes" } else { "no" } }
@@ -64,13 +73,14 @@ fn frame_lines(stack: std.json.Value) -> str {
     out
 }
 
-fn stack_trace(r: std.json.Value) -> str {
+fn stack_trace(r: std.json.Value) -> str needs { Settings } {
     let kind = string(r, "report_type")
     let stack = field(r, "stack_frames")
+    let id = string(r,"platform")
     if kind == "stall" {
-        return "Stuck: ${string(r,"operation")}\nFor: ${number(r,"stalled_ms")} ms when reported\nThread stacks are not captured by fw."
+        return "Stuck: ${string(r,"operation")}\nFor: ${number(r,"stalled_ms")} ms when reported\nThread stacks are not captured by ${Settings.get(id,"short_name",product_name(id))}."
     }
-    if string(r, "platform") == "cli" {
+    if app_kind(id)=="native" {
         let out = "panic (${string(r,"panic_kind")}) at ${string(r,"panic_file")}:${number(r,"panic_line")}"
         for f in elements(stack).view_of() { out.push("\n\tat ${string(f,"function")}") }
         if stack.len() == 0 { out.push("\n\tno function names on this system") }
@@ -78,7 +88,9 @@ fn stack_trace(r: std.json.Value) -> str {
     }
     if kind == "strictmode" {
         let out = "StrictMode violation: ${string(r,"violation_class")}\nOccurrences: ${number(r,"violation_count")}"
-        if stack.len() == 0 { out.push("\nEDT stack not captured by this client.") }
+        if stack.len() == 0 {
+            out.push(if edt_wording(id) { "\nEDT stack not captured by this client." } else { "\nStack not captured by this client." })
+        }
         out.push(frame_lines(stack))
         return out
     }
@@ -91,7 +103,7 @@ fn stack_trace(r: std.json.Value) -> str {
     out
 }
 
-fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str {
+fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str needs { Settings } {
     let oldest = title_report(issue)
     let out = issue_title(oldest, false)
     let raw = issue_title(oldest, true)
@@ -107,7 +119,7 @@ fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str 
     out.push("\nReport ${offset+1} of $count\n${string(report,"version")} (${string(report,"build")})\n")
     out.push("${string(report,"platform")} / ${string(report,"type")} / ${string(report,"received")}\n")
     let details = parse_body(std.bytes.of_str(string(report,"payload")), 7)
-    for spec in ENVIRONMENT.lines() {
+    for spec in environment(string(details,"platform")).lines() {
         let pair = split_first(spec, ":")
         let v = field(details, pair.before)
         if !v.is_null() { out.push("${pair.after}: ${environment_value(pair.before,v)}\n") }

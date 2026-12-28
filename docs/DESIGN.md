@@ -7,8 +7,8 @@ issues, shows them on a dashboard, and gives them to coding agents through MCP.
 It already works for FrostWire, written in PHP. This project is the rewrite in
 [Blood](https://github.com/anomalyco/blood), for every Java developer.
 
-[Reports, presence, MCP and the dashboard](INGESTION.md) are implemented.
-[Application settings](SETTINGS.md) are next.
+[Reports, presence, MCP and the dashboard](INGESTION.md) and
+[application settings](SETTINGS.md) are implemented. Setup and the Java library are planned.
 
 ## Goals
 
@@ -61,7 +61,8 @@ certificate is left to the tools that are there, with the command to run.
 
 | Command | |
 |---|---|
-| `icebase serve` | Run the server |
+| `icebase serve [--config FILE]` | Run the server |
+| `icebase check-config [--config FILE]` | Validate the file and port, then exit |
 | `icebase setup`, `icebase uninstall` | See above |
 | `icebase doctor` | Check settings, database, disk space, nginx and a report from end to end |
 | `icebase password`, `icebase token` | Replace the dashboard password or the MCP token |
@@ -70,17 +71,16 @@ certificate is left to the tools that are there, with the command to run.
 
 ## What becomes a setting
 
-FrostWire's names are in the PHP code. Here they are settings, and FrostWire's own settings file is
-one of the examples:
+[One TOML file](SETTINGS.md) registers applications and their reporting rules.
+The server reads it before listening. A read-only Blood service supplies the same settings
+to validation, grouping, the dashboard and MCP. With no file there is one Java app,
+`app`. The [Java example](../examples/java.toml) registers a server and a Swing application.
 
-- the applications: name, platform, wording
-- the packages that count as the application's own, which issue titles and grouping need
-- the classes of the reporter itself, which are left out of titles
-- the stalls that are accepted but not stored; those of the JDK's own Windows toolkit are built in
-- stalls that start as ignored
-- extra fields an application may send, each with its type and limits
-
-With FrostWire's settings the parity tests have to pass unchanged.
+The wire field `platform` and the SQLite column of that name hold the application id.
+The kind selects the report format. The first app is the default for the dashboard
+and release metrics. Unknown ids are refused before storage. The
+[FrostWire example](../examples/frostwire.toml) preserves the original ids, issue keys,
+extra fields, live counts, wording and release rules. All 41 parity cases use it.
 
 ## The Java library
 
@@ -223,8 +223,8 @@ so it is the reference for behaviour, and no code is copied from it unless its a
 
 ### What the server needs for it
 
-A new platform, `server`, with its own list of allowed fields, as `cli` has today. FrostWire's
-platforms keep theirs, so parity is not affected.
+The `server` kind currently takes the JVM schema. Request counters and the additional
+freeze kinds above will need new wire fields and validation when the adapters arrive.
 
 ## Blood is young
 
@@ -272,7 +272,7 @@ What it means for the build:
 2. A trial of the risky parts: SQLite, password hashes and HTTP in one static Linux program, with memory and speed measured (done, see above)
 3. Reports, heartbeat and MCP (done)
 4. The dashboard (done)
-5. Settings for applications other than FrostWire
+5. Application settings (done)
 6. `setup`, `doctor`, `backup`, the install script and the server guide
 7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot
 8. FrostWire's own server: a shadow first, then the switch (see below)
