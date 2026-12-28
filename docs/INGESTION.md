@@ -111,6 +111,9 @@ Malformed prefix diagnostics stop at a UTF-8 boundary within 64 bytes.
 
 ## Static Linux builds
 
+In a fresh checkout run `blood pkg fetch` once. It downloads the packages named
+in `package.lock` and checks them.
+
 Run `make linux` with Blood 0.0.25, an ELF linker (`ld.lld` on PATH for
 cross-compilation), and musl headers, startup objects and static libraries
 for both targets. The outputs are `icebase-linux-x86_64` and
