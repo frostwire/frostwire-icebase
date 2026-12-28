@@ -179,7 +179,7 @@ def live(password, token):
             try:
                 send(0)
                 break
-            except ConnectionRefusedError:
+            except ConnectionError:  # A stopped server can still accept and reset for a moment.
                 time.sleep(.02)
         assert db.exists()
         c = Client(data,port,password,None,token,None)
@@ -240,7 +240,7 @@ def live(password, token):
             try:
                 c.login()
                 break
-            except ConnectionRefusedError:
+            except ConnectionError:  # A stopped server can still accept and reset for a moment.
                 time.sleep(.02)
         else:
             raise AssertionError("restore did not start")
