@@ -312,5 +312,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert unit.exists() and site.exists() and (root/"active").exists() and (root/"enabled").exists()
     run("uninstall","--purge")
     assert not any(p.exists() for p in (data,conf,keys,unit,root/"account"))
-assert subprocess.run(["/bin/sh","install.sh"],env={"PATH":""},capture_output=True).returncode==1
+# install.sh with a pretended download: it runs the program of this computer, and never a damaged one.
+with tempfile.TemporaryDirectory() as folder:
+    tools = Path(folder)
+    program = b'#!/bin/sh\necho "ran $*"\n'
+    (tools/"icebase-linux-aarch64").write_bytes(program)
+    (tools/"icebase-linux-aarch64.sha256").write_text(hashlib.sha256(program).hexdigest()+"  icebase-linux-aarch64\n")
+    for name, script in {"uname": "echo aarch64", "curl": 'cp "$FILES/${2##*/}" "$4"',
+            "sha256sum": """read -r want file; test "$want" = "$("$PYTHON" -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$file")\""""}.items():
+        (tools/name).write_text("#!/bin/sh\n"+script+"\n")
+        (tools/name).chmod(0o755)
+    def download():
+        return subprocess.run(["/bin/sh","install.sh","--yes"],env={"PATH":f"{folder}:/usr/bin:/bin","FILES":folder,"PYTHON":sys.executable},
+            capture_output=True,text=True,start_new_session=True)
+    done = download()
+    assert done.returncode==0 and done.stdout=="ran setup --yes\n", done
+    (tools/"icebase-linux-aarch64").write_bytes(program+b"#")
+    done = download()
+    assert done.returncode and "ran" not in done.stdout, done
 print("PASS installation lifecycle")
