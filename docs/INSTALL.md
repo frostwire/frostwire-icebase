@@ -219,6 +219,13 @@ Expect a service restart for a changed binary and OK checks. Setup rolls
 back failed installation steps. To return to an older compatible version,
 repeat with the previous executable. Restore the matching backup if needed.
 
+Setup writes `/etc/nginx/conf.d/icebase.conf` once and never changes it. If
+yours has no `"POST:/admin"` line, sign-in at `/admin` skips the limit of five
+tries a minute per address. Copy the `"POST:/admin.php"` line in the same
+`map`, change the address to `"POST:/admin"`, and add
+`proxy_set_header Accept $http_accept;` beside the other `proxy_set_header`
+lines so that `/` opens the dashboard. Then run `nginx -t` and reload nginx.
+
 ## Restore or move
 
 On a new server install Icebase first. Stop the old writer before the final

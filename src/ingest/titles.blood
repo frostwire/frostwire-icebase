@@ -120,6 +120,13 @@ fn issue_title(r: std.json.Value, raw: bool) -> str needs { Settings } {
             if !edt_wording(string(r,"platform")) { return "process-stall: the whole process stalled (late watchdog)" }
             return "process-stall: the whole process stalled (late watchdog), EDT stacks are incidental"
         }
+        let ui = edt_wording(string(r,"platform"))
+        if ui && title.starts_with("starved: ") {
+            return "starved: the computer kept the UI thread from running, EDT stacks are incidental"
+        }
+        if ui && title.starts_with("idle-stall: ") {
+            return "idle-stall: the UI thread was paused on an idle computer, EDT stacks are incidental"
+        }
         title.push(event_name(parsed.rest))
     } else {
         let p = split_first(parsed.rest, ":")

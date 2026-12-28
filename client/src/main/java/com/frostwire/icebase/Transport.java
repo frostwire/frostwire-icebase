@@ -26,7 +26,7 @@ final class Transport {
         boolean secure = "https".equals(u.getScheme());
         int port = u.getPort() < 0 ? (secure ? 443 : 80) : u.getPort();
         String host = u.getHost();
-        String path = beat ? "/presence" : "/";
+        String path = beat ? "/presence.php" : "/";
         String auth = config.key.isEmpty() ? "" : "Authorization: Bearer " + config.key + "\r\n";
         byte[] req = ("POST " + path + " HTTP/1.0\r\nHost: " + u.getAuthority() + "\r\n"
             + "Content-Type: application/json\r\nConnection: close\r\n" + auth

@@ -42,7 +42,7 @@ and media type without client address headers, cookies or credentials.
 map $request_uri $shadow_path {
     default                 "";
     ~^/([?]|$)              /;
-    ~^/presence[.]php([?]|$) /presence.php;
+    ~^/presence([.]php)?([?]|$) /presence.php;
 }
 
 # Inside the existing server
@@ -51,7 +51,7 @@ location = / {
     if ($request_method = POST) { return 418; }
     proxy_pass http://primary_backend;
 }
-location = /presence.php {
+location ~ ^/presence([.]php)?$ {
     error_page 418 = @mirror_post;
     if ($request_method = POST) { return 418; }
     proxy_pass http://primary_backend;

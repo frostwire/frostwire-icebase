@@ -30,7 +30,12 @@ EDT = [
     (APP, 'early-sample:render-queue:'+EVENT, 'early-sample: render-queue: EDT stall in Toy.run'),
     (APP, 'process-stall:early-sample:'+EVENT,
      'process-stall: the whole process stalled (late watchdog), EDT stacks are incidental'),
+    (APP, 'starved:early-sample:'+EVENT,
+     'starved: the computer kept the UI thread from running, EDT stacks are incidental'),
+    (APP, 'idle-stall:'+EVENT,
+     'idle-stall: the UI thread was paused on an idle computer, EDT stacks are incidental'),
 ]
+PER_BUILD = 'process-stall:', 'starved:', 'idle-stall:'
 WAITS = {
     'CountDownLatch.await': 'java.util.concurrent.CountDownLatch.await',
     'Future.get': 'java.util.concurrent.FutureTask.get',
@@ -94,8 +99,9 @@ def vectors():
         for i, name in enumerate(stack.split()):
             cls, method = name.rsplit('.', 1)
             key += f'|{cls}::{method}:{i}'
-        if event.startswith('process-stall:'):
-            key = 'strictmode|desktop|process-stall:|11'
+        for tag in PER_BUILD:
+            if event.startswith(tag):
+                key = f'strictmode|desktop|{tag}|11'
         yield report, key, title
 
 
@@ -134,9 +140,10 @@ def grouping(c):
         fp = c.report(base)
         equal(c.report(dict(base, app_build='20')), fp)
         equal(c.sql('SELECT status FROM issues WHERE fingerprint=?', (fp,)), [('ignored',)])
-    for build in ('11', '12'):
-        equal(c.report(dict(STRICT, violation_class='process-stall:Z', app_build=build)),
-              digest('strictmode|desktop|process-stall:|'+build))
+    for tag in PER_BUILD:
+        for build in ('11', '12'):
+            equal(c.report(dict(STRICT, violation_class=tag+'Z', app_build=build)),
+                  digest(f'strictmode|desktop|{tag}|{build}'))
 
 
 CASES = [titles, grouping]

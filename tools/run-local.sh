@@ -8,6 +8,7 @@ if [ ! -s .run/env ]; then
     command -v htpasswd >/dev/null || { echo "make run needs htpasswd (Linux: package apache2-utils)" >&2; exit 1; }
     openssl rand -hex 8 > .run/password
     hash=$(htpasswd -niBC 10 admin < .run/password | cut -d: -f2 | tr -d '\n' | openssl base64 -A)
+    [ -n "$hash" ] || { echo "htpasswd could not make the password hash" >&2; exit 1; }
     printf 'ICEBASE_ADMIN_PASSWORD_HASH=%s\nICEBASE_PRESENCE_HASH_KEY_B64=%s\n' \
         "$hash" "$(openssl rand -base64 32)" > .run/env.new
     mv .run/env.new .run/env
