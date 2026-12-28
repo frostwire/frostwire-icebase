@@ -124,6 +124,40 @@ its cryptography has not been audited. So:
 5. Settings for applications other than FrostWire
 6. `setup`, `doctor`, `backup`, the install script and the server guide
 7. The Java library
-8. FrostWire's own server: both run side by side on copies of the data first, then nginx switches over; switching back is one line
+8. FrostWire's own server: a shadow first, then the switch (see below)
+9. This repository becomes public, and the first release
 
-A release comes after step 6. Steps 3 and 7 can overlap.
+Steps 3 and 7 can overlap.
+
+## Shadow, then switch
+
+The repository stays private until this server has replaced the PHP one in production.
+
+Before that, both run side by side on the same requests. nginx's `mirror` sends a copy of each report
+and heartbeat to the new server and ignores its answer, so clients always get PHP's:
+
+- Only `POST /` and `POST /presence.php` are mirrored. The dashboard and MCP are not, because a status
+  change must be made on purpose. They are compared by asking both servers the same questions.
+- The shadow starts with a copy of the databases and never writes to the real ones. A reopened or
+  closed issue is copied over by the comparison, not by the mirror.
+- The copy has no client address in it, as with PHP.
+- The mirrored request has a timeout of one second and the shadow has its own memory limit, because
+  nginx keeps a client's connection until the copy is done, and both servers share a machine.
+- The shadow's dashboard has its own subdomain, behind the same sign-in.
+
+`icebase compare` runs once a day and says what differs:
+
+| Compared | How |
+|---|---|
+| Reports | Both must have stored, dropped or refused the same ones. Stored ones are matched by their nonce, and every column has to be equal |
+| Issues | Fingerprint, title, status, counts, first and last seen |
+| Release metrics | Every finished hour and day. A heartbeat at the turn of the hour may count in the next one; the difference is shown, not hidden |
+| Dashboard and MCP | The same pages and calls, apart from times and tokens |
+| Refused requests | Counted by status on each side, never stored |
+| Resources | Memory, processor time and response time of each |
+
+A request that nginx could not deliver to the shadow would look like a difference, so the number of
+restarts and timeouts is part of the report.
+
+The switch comes after seven days in a row without an unexplained difference. Then the roles swap: the
+new server answers, and PHP gets the copy for another week. Going back is one line in nginx.
