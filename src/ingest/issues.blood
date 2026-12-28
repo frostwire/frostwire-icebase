@@ -28,7 +28,7 @@ fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
     let event = string(r, "violation_class")
     if Settings.get(platform,"process_group","build")=="build" {
         // The computer held the program or its UI thread up: the stack is whatever line it was on.
-        for tag in ["process-stall:","starved:","idle-stall:"] {
+        for tag in ["process-stall:","starved:"] {
             if event.starts_with(tag) { return "${key}$tag|${string(r,"app_build")}" }
         }
     }

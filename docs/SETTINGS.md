@@ -123,7 +123,7 @@ uses most of them.
 |---|---|---|---|
 | `frames` | string, java or legacy | java | `"legacy"` |
 | `grouping` | string, own or stack | own | `"stack"` |
-| `process_group` | string, build or stack for `process-stall:`, `starved:` and `idle-stall:` reports | build | `"stack"` |
+| `process_group` | string, build or stack for `process-stall:` and `starved:` reports | build | `"stack"` |
 | `source_root` | string 80, relative native source directory ending in / | src/ | `"lib/"` |
 | `ignore_tags`, `drop_tags` | strings of stall tags | none | `"idle slow"`, `"sampling"` |
 | `heartbeat_version`, `heartbeat_build` | same rules | respective report rules | `"token"`, `"digits"` |

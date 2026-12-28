@@ -32,10 +32,9 @@ EDT = [
      'process-stall: the whole process stalled (late watchdog), EDT stacks are incidental'),
     (APP, 'starved:early-sample:'+EVENT,
      'starved: the computer kept the UI thread from running, EDT stacks are incidental'),
-    (APP, 'idle-stall:'+EVENT,
-     'idle-stall: the UI thread was paused on an idle computer, EDT stacks are incidental'),
+    (APP, 'idle-stall:'+EVENT, 'idle-stall: EDT stall in Toy.run'),
 ]
-PER_BUILD = 'process-stall:', 'starved:', 'idle-stall:'
+PER_BUILD = 'process-stall:', 'starved:'
 WAITS = {
     'CountDownLatch.await': 'java.util.concurrent.CountDownLatch.await',
     'Future.get': 'java.util.concurrent.FutureTask.get',
