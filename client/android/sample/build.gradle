@@ -1,0 +1,33 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:9.5.3' }
+}
+apply plugin: 'com.android.application'
+repositories { google(); mavenCentral() }
+android {
+    namespace 'demo.sample'
+    compileSdk 36
+    defaultConfig {
+        minSdk 26
+        targetSdk 36
+        versionCode 42
+        versionName '1.2'
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    testOptions.unitTests.includeAndroidResources = true
+}
+dependencies {
+    implementation files('../../build/libs/icebase-client-1.1.0.jar','../build/libs/icebase-android-1.1.0.jar')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+}
+tasks.withType(Test).configureEach {
+    jvmArgs "--enable-native-access=ALL-UNNAMED"
+    systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    testLogging { events 'failed', 'standardOut'; exceptionFormat 'full' }
+}

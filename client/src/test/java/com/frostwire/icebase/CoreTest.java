@@ -179,7 +179,7 @@ class CoreTest {
     }
 
     @Test void samplesOfABusyThreadShareTheSlowMethod() {
-        SwingWatch.Samples samples = new SwingWatch.Samples();
+        UiSamples samples = new UiSamples(SwingWatch::waiting,false);
         String slow = "demo.Table#rebuild", loop = "java.awt.EventQueue#dispatchEvent";
         assertFalse(samples.add(stack("java.util.HashMap#get", "demo.Row#a", slow, loop)));
         assertFalse(samples.add(stack("demo.Row#b", slow, loop)));
@@ -190,7 +190,7 @@ class CoreTest {
         assertEquals("rebuild", samples.common[0].getMethodName());
         assertEquals(2, samples.common.length);
         // Nothing but the event loop in common: keep a complete stack.
-        assertEquals(2, SwingWatch.shared(stack("demo.A#run", loop), stack("demo.B#run", loop)).length);
+        assertEquals(2, UiSamples.shared(stack("demo.A#run", loop), stack("demo.B#run", loop)).length);
     }
 
     @Test void homeOfSomebodyElse() throws Exception {

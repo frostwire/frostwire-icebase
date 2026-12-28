@@ -11,7 +11,7 @@ final class SwingWatch {
     private boolean reported;
     private long last, wall, posted;
     private Counters baseline;
-    private final Samples samples = new Samples();
+    private final UiSamples samples = new UiSamples(SwingWatch::waiting,false);
     private long waited;
 
     String key() { return samples.key; }
@@ -103,43 +103,10 @@ final class SwingWatch {
     }
 
     private String strict(Wire wire, String event, StackTraceElement[] frames, long now) {
-        Json json = wire.report("strictmode").put("violation_class", event)
+        Json json = wire.report("strictmode").put("violation_class", wire.tagged(event))
             .put("violation_count", Math.max(1, samples.matches)).put("stack_frames", wire.frames(frames));
         new Counters(edt).append(json, baseline, now - posted);
         return json.toString();
-    }
-
-    // A busy thread is somewhere else in every sample. What the samples share is
-    // the outer part of the stack, down to the method that takes too long.
-    static final class Samples {
-        private String key;
-        private int matches;
-        StackTraceElement[] common;
-
-        void reset() { matches = 0; }
-
-        boolean add(StackTraceElement[] frames) {
-            if (waiting(frames)) { reset(); return false; }
-            common = matches++ == 0 ? frames : shared(common, frames);
-            StringBuilder s = new StringBuilder();
-            for (int i = 0; i < Math.min(8, common.length); i++) s.append(place(common[i])).append(';');
-            key = s.toString();
-            return matches >= 3;
-        }
-    }
-
-    private static String place(StackTraceElement f) { return f.getClassName() + '#' + f.getMethodName(); }
-
-    static StackTraceElement[] shared(StackTraceElement[] a, StackTraceElement[] b) {
-        StackTraceElement[] outer = StableStack.shared(a,b);
-        // Only the event loop in common: one long queue of work. The last sample says more.
-        return outer.length == 0 || (!application(outer) && application(b)) ? b : outer;
-    }
-
-    private static boolean application(StackTraceElement[] frames) {
-        for (StackTraceElement f : frames)
-            if (!f.getClassName().matches("(java|javax|sun|jdk|com\\.sun)\\..*")) return true;
-        return false;
     }
 
     // Idle, or a modal dialog's own event loop, which keeps handling events.

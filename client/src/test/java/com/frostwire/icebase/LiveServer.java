@@ -32,7 +32,12 @@ abstract class LiveServer {
 
     void serve(String kind) throws Exception {
         Path file = Files.writeString(dir.resolve("test.toml"),
-            "[[app]]\nid = \"app\"\nkind = \"" + kind + "\"\nfield.batch = \"bool Batch\"\n");
+            "[[app]]\nid = \"app\"\nkind = \"" + kind + "\"\n" +
+            "field.r8_map_id = \"text:74 Map\"\n" +
+            "field.ready = \"bool+duration Ready\"\n" +
+            "field.duration = \"int:5 Duration\"\n" +
+            "field.note = \"text:800 Note\"\n" +
+            "field.batch = \"bool Batch\"\n");
         ProcessBuilder b = new ProcessBuilder("../icebase", "serve", "--config", file.toString()).inheritIO();
         b.environment().put("ICEBASE_PORT", Integer.toString(port));
         b.environment().put("ICEBASE_DATA_DIR", dir.toString());

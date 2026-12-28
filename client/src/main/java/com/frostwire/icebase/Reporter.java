@@ -1,6 +1,6 @@
 package com.frostwire.icebase;
 
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.*;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.LockSupport;
 
@@ -10,10 +10,13 @@ final class Reporter {
     private final Wire wire;
     private final Delivery delivery;
     private final Limits crashes = new Limits(), stalls = new Limits();
-    private volatile ArrayBlockingQueue<Throwable> queue = new ArrayBlockingQueue<>(32);
+    private volatile ArrayBlockingQueue<Object> queue = new ArrayBlockingQueue<>(32);
     private final Workers workers = new Workers(this);
     private final Thread hook = new Thread(this::finish, "Icebase shutdown");
-    private final String oom, overflow;
+    private final Emergency minimal;
+    private final Bounded callbacks = new Bounded(), fatalEncoder = new Bounded();
+    private volatile AtomicInteger external = new AtomicInteger();
+    private volatile boolean detector;
     private volatile byte[][] reserve = reserve();
     private volatile boolean enabled, closing, purge, exiting;
     private final AtomicReference<Throwable> emergency = new AtomicReference<>();
@@ -34,8 +37,7 @@ final class Reporter {
         wire = new Wire(config);
         delivery = new Delivery(config);
         // Resolve both classes while even the first instanceof can still allocate.
-        oom = minimal(OutOfMemoryError.class.getName());
-        overflow = minimal(StackOverflowError.class.getName());
+        minimal = new Emergency(wire);
         if (config.server && config.enabled) requests = new Requests(config);
         enabled = config.enabled;
         purge = !enabled;
@@ -45,11 +47,50 @@ final class Reporter {
     // Small blocks are packed together with everything else, so freeing them is enough.
     private static byte[][] reserve() { return new byte[32][64 * 1024]; }
 
-    private String minimal(String type) {
-        return wire.report("crash").put("exception_class", type).put("stack_frames", new StringBuilder("[]")).toString();
+    void stall(String event, StackTraceElement[] stack, java.util.Map<String,?> data, int missed) {
+        ArrayBlockingQueue<Object> batch = queue;
+        if (!enabled || closing || Bounded.callback()) return;
+        if (missed==0 && !Fields.printable(event,200)) return;
+        detector = true;
+        external.updateAndGet(n -> Math.min(1000,n+1));
+        batch.offer(new Stall(event,stack,data,missed));
     }
 
+    void fatal(Throwable t) throws Exception {
+        Object generation = queue;
+        if (!enabled || closing || t==null) return;
+        String json = minimal.pick(t);
+        if (json!=null) reserve = null;
+        else {
+            if (Bounded.callback()) return;
+            String fallback = wire.report("crash").put("exception_class",wire.tagged(Wire.type(t)))
+                .put("stack_frames",new StringBuilder("[]")).toString();
+            json = fatalEncoder.call(() -> {
+                String crash = wire.crash(t);
+                return config.optional.supplier==null ? crash : callbacks.call(() -> config.optional.enrich(crash),300L,crash);
+            },400L,fallback);
+        }
+        if (enabled && generation==queue && !purge) delivery.defer(json);
+    }
+
+    void historical(String[] release,String event,String importance,StackTraceElement[] stack) {
+        String version=release==null ? "0" : release[0], build=release==null ? "0" : release[1];
+        boolean anr=stack!=null;
+        Json json=wire.report(anr ? "strictmode" : "crash",version,build);
+        if (anr) json.put("violation_class",wire.tagged(event)).put("violation_count",1);
+        else json.put("exception_class",wire.tagged("system-exit:"+importance+":"+event));
+        json.put("stack_frames",wire.frames(stack));
+        wire.map(json,stack,null);
+        if (enabled && !purge) delivery.store(json.toString());
+    }
+
+    void wake() { queue.offer(this); }
+
     void start() throws Throwable {
+        if (config.mobile!=null) {
+            workers.thread.start();
+            return;
+        }
         Runtime.getRuntime().addShutdownHook(hook);
         try {
             workers.join();
@@ -76,7 +117,8 @@ final class Reporter {
         if (t instanceof OutOfMemoryError || t instanceof StackOverflowError) {
             reserve = null;
             if (!emergency.compareAndSet(null, t)) queue.offer(t);
-        } else queue.offer(t);
+            else if (config.mobile!=null) wake();
+        } else if (!Bounded.callback()) queue.offer(t);
     }
 
     // An agent or main method can start before the container initializes.
@@ -89,16 +131,31 @@ final class Reporter {
     synchronized void enable(boolean on) {
         if (on && resources != null && requests == null) requests = new Requests(config);
         enabled = on;
+        if (config.mobile!=null) {
+            config.mobile.consent(on);
+            wake();
+        }
         if (!on) {
             requests = null;
             purge = true;
+            ArrayBlockingQueue<Object> old = queue;
             queue = new ArrayBlockingQueue<>(32);
+            old.offer(this);
+            external = new AtomicInteger();
+            detector = false;
             emergency.set(null);
             delivery.cancel();
         }
     }
 
     void stop() {
+        if (config.mobile!=null) {
+            config.mobile.close();
+            closing=true;
+            wake();
+            finish();
+            return;
+        }
         try { Runtime.getRuntime().removeShutdownHook(hook); }
         catch (IllegalStateException shutdown) { return; }
         catch (Throwable ignored) {}
@@ -121,6 +178,7 @@ final class Reporter {
             if (purge) {
                 purge = false;
                 delivery.clear();
+                if (config.mobile!=null) config.mobile.clear();
                 crashes.reset();
                 stalls.reset();
                 nextBeat = Long.MIN_VALUE;
@@ -131,12 +189,17 @@ final class Reporter {
                 seen = new SeenFailures();
                 watching = false;
             }
-            ArrayBlockingQueue<Throwable> batch = queue;
+            ArrayBlockingQueue<Object> batch = queue;
             if (purge) return true;
-            Throwable t = emergency.getAndSet(null);
+            Object t = emergency.getAndSet(null);
             if (t == null && !closing && wait) {
                 if (jvm != null) try { jvm.arm(); } catch (Throwable ignored) { jvm = null; }
-                t = batch.poll(100, TimeUnit.MILLISECONDS);
+                long delay=100;
+                if (config.mobile!=null) {
+                    delay=enabled ? config.mobile.tick(this,config) : Long.MAX_VALUE;
+                    if (!config.mobile.active()) delay=Long.MAX_VALUE;
+                }
+                t = batch.poll(delay, TimeUnit.MILLISECONDS);
                 if (jvm != null && enabled && !purge) try {
                     Requests active = requests;
                     if (jvm.wake() && active != null) {
@@ -146,12 +209,16 @@ final class Reporter {
                 } catch (Throwable ignored) {}
             } else if (t == null) t = batch.poll();
             if (batch != queue) return true;
-            if (enabled && t != null) capture(t);
+            if (enabled && t instanceof Throwable) capture((Throwable)t);
+            if (enabled && t instanceof Stall) {
+                String json = ((Stall)t).encode(wire,stalls);
+                if (json!=null) store(json);
+            }
             if (closing) {
                 if (queue.isEmpty() && emergency.get() == null && !purge) {
                     if (enabled && exiting) {
                         delivery.send(now());
-                        if (resources != null || crashes.count + stalls.count > 0) heartbeat();
+                        if (resources != null || crashes.count + stalls.count + external.get() > 0) heartbeat();
                     }
                     return false;
                 }
@@ -165,19 +232,20 @@ final class Reporter {
     }
 
     private void capture(Throwable t) {
-        String json;
-        if (t instanceof OutOfMemoryError) json = oom;
-        else if (t instanceof StackOverflowError) json = overflow;
-        else {
+        String json = minimal.pick(t);
+        boolean emergencyReport = json!=null;
+        if (!emergencyReport) {
             if (resources != null && seen.duplicate(t)) return;
             json = wire.crash(t);
         }
-        // Group by type, frames and cause, excluding timestamps and the nonce.
-        String key = json == oom || json == overflow ? json : json.substring(json.indexOf("\"exception_class\""));
+        String key = emergencyReport ? json : json.substring(json.indexOf("\"exception_class\""));
         boolean admitted = false;
         for (int i = 0; i < 5; i++) {
             try {
-                if (admitted || (admitted = crashes.admit(now(), key))) store(json);
+                if (admitted || (admitted = crashes.admit(now(), key))) {
+                    if (emergencyReport && enabled && !purge) delivery.store(json);
+                    else store(json);
+                }
                 return;
             } catch (OutOfMemoryError full) {
                 // The thread that ran out may still be letting go of its memory.
@@ -190,16 +258,33 @@ final class Reporter {
     static long now() { return System.nanoTime() / 1000000L; }
 
     private void store(String json) {
+        if (config.optional.supplier!=null && enabled && !purge)
+            json = callbacks.call(enrich(json),2000L,json);
         if (enabled && !purge) delivery.store(json);
+    }
+
+    private Callable<String> enrich(String base) {
+        return () -> config.optional.enrich(base);
     }
 
     private void heartbeat() {
         if (events != null) stalls.count = Math.min(1000, stalls.count + events.count());
-        if (delivery.beat(wire.beat(crashes.count, watching || resources != null ? stalls.count : -1, requests)))
+        stalls.count = Math.min(1000,stalls.count+external.getAndSet(0));
+        boolean known = detector || watching || resources!=null || config.swing.equals("false");
+        if (delivery.beat(wire.beat(crashes.count, known ? stalls.count : -1, requests)))
             crashes.count = stalls.count = 0;
     }
 
     private void tick(long now) {
+        if (config.mobile!=null) {
+            if (!config.mobile.active()) return;
+            if (config.mobile.rotate()) {
+                wire.rotate();
+                nextBeat=Long.MIN_VALUE;
+                stalls.reset();
+                crashes.reset();
+            }
+        }
         if (resources != null) {
             if (events == null) {
                 events = new ServerEvents(wire, this::store);

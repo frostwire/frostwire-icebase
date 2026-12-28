@@ -12,6 +12,7 @@ final class Spool {
     static final int MAX = 32, BYTES = 65536;
     static final long AGE = 7L * 86400000;
     private final Path dir;
+    private final Set<Path> deferred = new HashSet<>();
     private final boolean posix;
 
     Spool(Config c) throws Exception {
@@ -67,17 +68,25 @@ final class Spool {
         return files;
     }
 
-    void clear() {
+    synchronized void clear() {
+        deferred.clear();
         try { if (Files.isDirectory(dir, NOFOLLOW_LINKS)) { prepare(); scan(true); } }
         catch (Exception ignored) {}
     }
 
-    Path save(String json) throws Exception {
+    synchronized void defer(String json) throws Exception {
+        deferred.add(save(json));
+    }
+
+    synchronized Path save(String json) throws Exception {
         byte[] data = json.getBytes(US_ASCII);
         if (data.length > BYTES) throw new IOException();
         prepare();
         List<Path> files = scan(false);
-        if (files.size() >= MAX) Files.delete(files.get(0));
+        if (files.size() >= MAX) {
+            Files.delete(files.get(0));
+            deferred.remove(files.get(0));
+        }
         Path target = dir.resolve(digest(data) + ".json");
         Path tmp = Files.createTempFile(dir, "pending-", ".tmp");
         try {
@@ -86,10 +95,11 @@ final class Spool {
         } finally { Files.deleteIfExists(tmp); }
     }
 
-    Path first() throws IOException {
+    synchronized Path first() throws IOException {
         prepare();
         List<Path> files = scan(false);
-        return files.isEmpty() ? null : files.get(0);
+        for (Path file : files) if (!deferred.contains(file)) return file;
+        return null;
     }
 
     String read(Path file) throws Exception {

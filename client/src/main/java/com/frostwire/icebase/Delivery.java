@@ -3,7 +3,7 @@ package com.frostwire.icebase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-// Only the daemon touches disk, backoff state and pending payloads.
+// Only the daemon handles retries and delivery.
 final class Delivery {
     private final Transport transport;
     private final Spool spool;
@@ -26,6 +26,11 @@ final class Delivery {
         retries = 0;
         nextSend = Long.MIN_VALUE;
         transport.resume();
+    }
+
+    void defer(String json) throws Exception {
+        if (preview) System.err.println(json);
+        else spool.defer(json);
     }
 
     void store(String json) {

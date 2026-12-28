@@ -61,7 +61,7 @@ final class Workers implements UncaughtExceptionHandler, Runnable,
 
     private void loop() {
         while (reporter.step(true)) {
-            if (group.size() <= 2) continue;
+            if (group==null || group.size() <= 2) continue;
             try {
                 for (Entry<Thread,UncaughtExceptionHandler> peer : group)
                     if (peer.getKey()!=null && peer.getValue()!=this) ((Runnable)peer.getValue()).run();

@@ -8,7 +8,7 @@ It already works for FrostWire, written in PHP. This project is the rewrite in
 [Blood](https://github.com/anomalyco/blood), for every Java developer.
 
 [Reports, presence, MCP and the dashboard](INGESTION.md) and
-[application settings](SETTINGS.md) are implemented. [Setup](INSTALL.md) is available. The [Java core and Swing adapter](JAVA.md) are available locally.
+[application settings](SETTINGS.md) are implemented. [Setup](INSTALL.md) is available. The [Java core and Swing adapter](JAVA.md) and [Android adapter](ANDROID.md) are available locally.
 
 ## Goals
 
@@ -94,7 +94,7 @@ One line in the build and one environment variable. The planned public release w
 ```groovy
 repositories { maven { url 'https://dl.frostwire.com/maven' } }
 
-implementation 'com.frostwire:icebase-client:1.0.0'
+implementation 'com.frostwire:icebase-client:1.1.0'
 ```
 
 ```sh
@@ -186,21 +186,70 @@ both for as long as they are in use.
 
 ### Android
 
-The aim is that an application can do without Firebase:
+The [Android jar](ANDROID.md) uses the current Java report format. Exit
+counts appear under synthetic exception names. Native frames stay local.
+A server with a declared text field can retain an R8 map ID but cannot
+translate stacks yet. The following two changes are proposals.
 
-| Firebase | Icebase |
-|---|---|
-| Crashes | Uncaught exceptions, stored and sent at the next start |
-| "Application not responding" | Android's own record of how the last run ended (Android 11 and later); a watcher of the main thread before that |
-| Native crashes | The same record includes the native stack from Android 12; earlier versions are not covered |
-| Custom values and log lines | Declared extra fields only. No free text |
-| Readable stacks after R8 | The mapping file is uploaded once per build, and the server translates the stacks |
-| Active users | Active sessions. There is no identifier, so people can't be counted, and that is on purpose |
-| Countries, devices, screens, funnels | Not covered |
+#### Android exit ingestion
 
-It works without Google's services, and sends nothing to anyone but your own server. It comes after
-the server and desktop adapters are proven. FrostWire for Android keeps Firebase until both have run
-side by side in a release and the counts agree.
+Add an Android-only `report_type = process_exit` to the Java envelope.
+Require `reason` in `native,low_memory,excessive_resource,initialization,foreground_service`
+and `importance` in `foreground,foreground_service,visible,perceptible,service,cached,gone,unknown`.
+Count one exit per accepted report. Keep ANRs in strictmode. A foreground
+service ANR is one ANR, without a second exit. Never infer a Java exception
+or charge the new session for an earlier exit.
+
+Only native exits may include `native_frames`, a list of 0–64 objects
+from the crashing thread in leaf-first order. Exactly four keys per frame.
+`library` is a basename of 1–128 ASCII letters, digits, dot, underscore,
+plus or hyphen. `function` is 0–200 ASCII symbol characters (letters,
+digits, space and `_$.:<>,~ *()&+[]-`). `build_id` is 0–128 lowercase hex
+digits. `rel_pc` is an unsigned offset in 1–16 lowercase hex digits.
+Use the existing 64 KiB cap. No absolute PCs, paths, logs, register values,
+description or thread names. Validate everything before storage.
+
+Group by SHA-256 of the pipe-separated type, app and reason, ignoring
+importance. For native crashes append up to eight library, build ID and
+relative PC triples in order. Without a build ID include app build as
+a fallback. Title by reason, for example “Low memory” or “Native crash in
+libdemo.so at draw”, falling back to the relative PC then the reason.
+Escape labels on display. Retain the importance distribution per issue.
+
+#### R8 translation before grouping
+
+A proposed local command
+`icebase map pack --app android --build 42 --input mapping.txt --output release.ibmap`
+streams even a 68 MB mapping in one pass. Read the R8 version and full
+`pg_map_id` from its header. Check the mapping hash, cap lines at 64 KiB
+and reject unsupported metadata. Intern symbol strings and emit sorted
+runs bounded to 8 MiB of memory. Merge them into a versioned, little-endian
+file with a string dictionary, class and method index, delta-coded position
+intervals and ordered inline chains. Discard field mappings, paths, source
+filenames and unrelated comments. Preserve the enclosing class of moved
+methods, synthesized markers and ambiguous alternatives. Include app, build,
+full ID, table sizes and content digest. Measure the result on real builds
+before setting a compression target.
+
+A separate `icebase map upload release.ibmap` would use a private HTTPS
+admin endpoint with a scoped write credential from the environment. Never
+put that credential in the app. Stream at most 128 MiB into a private
+temporary file. Validate the digest, version, offsets, non-overlapping
+tables, string lengths, sorted keys, inline depths and all references
+with checked arithmetic. Atomically install by app, build and full map ID.
+Reject conflicting replacements. Keep maps outside the dashboard and
+public web root.
+
+Promote the optional `r8_map_id` extra to a built-in Android field with
+the exact prefix and 64 hex digits. Resolve it only against that app and
+build. Before fingerprinting or making a title, look up each obfuscated
+class, method and reported position in both stack and cause. Use the
+interval offset for linear ranges, constant positions for single-line
+mappings and expand inline entries innermost first. Bound to 16 entries
+per input and 64 output frames per stack. Keep the raw report for audit.
+If a map is absent or a match is ambiguous retain the original frame,
+mark it unresolved and isolate that issue by map ID. Reprocessing old
+issues should be an explicit administrative operation.
 
 ### Counting
 
@@ -277,7 +326,7 @@ What it means for the build:
 7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot (done, except exceptions from logs and executor tasks)
 8. FrostWire's own server: a shadow first, then the switch (see below). `compare` and `copy-status` are done, see [SHADOW.md](SHADOW.md)
 9. This repository becomes public, and the first release: packages for the server, the jar on dl.frostwire.com
-10. The `android` adapter, first beside Firebase in FrostWire and then instead of it
+10. Validate the Android adapter beside Firebase before replacing it
 
 Steps 3 and 7 can overlap.
 

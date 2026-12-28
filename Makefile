@@ -98,7 +98,7 @@ client-test: build ## Tests and API documentation of the Java library
 SMOKE := client/build/smoke
 client-smoke: client ## The jar on another JDK (SMOKE_JDK=/path/to/jdk8)
 	mkdir -p $(SMOKE)
-	"$(SMOKE_JDK)/bin/javac" -cp client/build/libs/icebase-client-1.0.0.jar -d $(SMOKE) client/src/smoke/Smoke.java
-	! "$(SMOKE_JDK)/bin/java" -Djava.awt.headless=true -cp client/build/libs/icebase-client-1.0.0.jar:$(SMOKE) Smoke 2>$(SMOKE)/log
+	"$(SMOKE_JDK)/bin/javac" -cp client/build/libs/icebase-client-1.1.0.jar -d $(SMOKE) client/src/smoke/Smoke.java
+	! "$(SMOKE_JDK)/bin/java" -Djava.awt.headless=true -cp client/build/libs/icebase-client-1.1.0.jar:$(SMOKE) Smoke 2>$(SMOKE)/log
 	grep '"exception_class":"java.lang.IllegalStateException"' $(SMOKE)/log
 	grep 'Exception in thread "main"' $(SMOKE)/log

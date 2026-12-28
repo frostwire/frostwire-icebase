@@ -9,13 +9,17 @@ final class Config {
     private static final Set<String> warnings = new HashSet<>();
     private static final String TOKEN = "[A-Za-z0-9_.-]{1,32}";
     private static final String RESERVED = " schema_version report_type platform app_version app_build report_nonce "
-        + "uptime_s stack_frames os_arch os_name os_version runtime_version jre_version java_vendor cpu_count "
-        + "max_memory_mb memory_bucket thread_count thread_peak heap_used_mb thread_stack_mb thread_groups "
+        + "stack_frames os_name os_version runtime_version cpu_count memory_bucket "
         + "missed_heartbeats exception_class cause_class cause_frames missing_class oom_kind violation_class "
-        + "violation_count gc_count gc_window_ms gc_time_ms edt_cpu_ms process_cpu_ms system_cpu_pct phys_free_mb "
-        + "cpu_threads process operation stalled_ms panic_file panic_line panic_kind session_id crash_reports stall_reports "
+        + "violation_count process operation stalled_ms panic_file panic_line panic_kind session_id crash_reports stall_reports "
         + "requests failed_requests stuck_requests pool_size queued_tasks deadlocked_threads ";
 
+    static boolean releaseToken(String s) { return s.matches("(?!unknown$)" + TOKEN); }
+
+    final Mobile mobile;
+    final String mapField;
+    final Fields optional;
+    final String tag;
     final URI url;
     final String app, version, build, environment, key, spool, swing;
     final String[] packages, exclude;
@@ -25,10 +29,15 @@ final class Config {
     private final Map<String,String> overrides;
 
     Config(Icebase options) {
+        mobile = options.mobile;
+        mapField = options.mapField;
         overrides = new HashMap<>(options.values);
         fields = new HashMap<>(options.fields);
+
+        String prefix = checked("tag", null, "[a-z][a-z0-9-]{0,31}", "");
+        tag = prefix.isEmpty() ? "" : prefix + ":";
         url = origin(value("url", null));
-        String[] main = url == null ? new String[3] : mainInfo();
+        String[] main = url == null || mobile!=null ? new String[3] : mainInfo();
         app = checked("app", System.getProperty("spring.application.name", options.springName == null ? main[1] : options.springName),
             "(?!(?:all|other|unknown|default)$)[a-z][a-z0-9_-]{0,31}", "app");
         version = checked("version", main[2], "(?!unknown$)" + TOKEN, "0");
@@ -39,13 +48,14 @@ final class Config {
             "[a-zA-Z_$][a-zA-Z0-9_$.]{0,126}\\.( [a-zA-Z_$][a-zA-Z0-9_$.]{0,126}\\.){0,15}", "");
         packages = prefixes.isEmpty() ? new String[0] : prefixes.split(" ");
         spool = checked("spool", null, "[^\\p{Cntrl}]{1,4096}",
-            Paths.get(System.getProperty("user.home"), ".icebase").toString());
+            Paths.get(System.getProperty("user.home","."), ".icebase").toString());
         swing = checked("swing", null, "true|false|auto", "auto");
         enabled = Boolean.parseBoolean(checked("enabled", "true", "true|false", "false"));
         preview = Boolean.parseBoolean(checked("preview", "false", "true|false", "true"));
         String mode = checked("server", null, "true|false|auto", "auto");
         automatic = mode.equals("auto") && !swing.equals("true");
         server = mode.equals("true") || automatic && options.web;
+        optional = new Fields(options,server);
         int seconds = Integer.parseInt(checked("stuck.seconds", null, "[1-9][0-9]{0,3}", "0"));
         if (seconds > 3600) { warn("stuck.seconds"); seconds = 0; }
         threshold = seconds == 0 ? 5000 : seconds * 1000;
@@ -75,7 +85,7 @@ final class Config {
 
     static synchronized void warn(String name) {
         try {
-            if (warnings.add(name)) System.err.println("Icebase: invalid icebase." + name);
+            if (warnings.size()<256 && warnings.add(name)) System.err.println("Icebase: invalid icebase." + name);
         } catch (Throwable ignored) {}
     }
 
@@ -95,7 +105,7 @@ final class Config {
     }
 
     static boolean allowed(String k, Object v) {
-        if (k == null || !k.matches("[a-z][a-z0-9_]{0,47}") || RESERVED.contains(" " + k + " ")) return false;
+        if (k == null || !k.matches("[a-z][a-z0-9_]{0,47}") || Wire.MAP_FIELD.equals(k) || Fields.builtin(k) || RESERVED.contains(" " + k + " ")) return false;
         if (v instanceof Long || v instanceof Integer) {
             long n = ((Number)v).longValue();
             return n >= 0 && n <= (1L << 40);

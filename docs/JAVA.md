@@ -1,6 +1,6 @@
 # Icebase for Java
 
-1. Add `implementation 'com.frostwire:icebase-client:1.0.0'` under Gradle's
+1. Add `implementation 'com.frostwire:icebase-client:1.1.0'` under Gradle's
    `dependencies`. This version is local only. Run `make client` in the checkout
    and point your build's Maven repository at `client/build/repo`.
 2. Set `ICEBASE_URL=http://127.0.0.1:8787` for a local [server](INSTALL.md).
@@ -9,7 +9,7 @@
 3. For desktop programs call `com.frostwire.icebase.Icebase.start();` first in `main`.
    Uncaught failures and Swing freezes now appear on the dashboard.
 
-The jar targets Java 8 and has no runtime dependencies. Android comes later.
+The jar targets Java 8 and has no runtime dependencies. For Android use [the adapter](ANDROID.md).
 For a web application, follow the server instructions below.
 
 ## Servers
@@ -179,7 +179,7 @@ prints the exact JSON locally. No running server is needed.
 
 ```sh
 make client
-jar=client/build/libs/icebase-client-1.0.0.jar
+jar=client/build/libs/icebase-client-1.1.0.jar
 cat >client/build/Demo.java <<'JAVA'
 import com.frostwire.icebase.Icebase;
 
@@ -230,6 +230,7 @@ Icebase.configure().app("canvas").version("2.1").build("7")
 | ICEBASE_SPOOL | spool | .icebase under the user's home. Choose a private, writable parent. |
 | ICEBASE_ENABLED | enabled | true. Invalid values disable reporting. |
 | ICEBASE_PREVIEW | preview | false. True prints JSON on standard error without sending or saving. Invalid values select preview. |
+| ICEBASE_TAG | tag | Empty. Optional development prefix for exception and violation classes. |
 | ICEBASE_SWING | swing | auto detects a running AWT dispatch thread. Set true to request a probe, false to disable. Requires a graphical environment. |
 | ICEBASE_STUCK_SECONDS | stuckSeconds | 5, from 1 to 3600 |
 
@@ -244,11 +245,11 @@ truncating a stack. The server decides titles and grouping.
 
 * Application id, version, build and a random report nonce. OS family,
   numeric OS and Java versions when available, CPU count, memory bucket
-  and seconds since reporting started.
+  and seconds since reporting started unless overridden.
 * Exception class and up to 64 class, method and line triples. The server
   accepts one cause, so the client walks up to 16 distinct exceptions
   and sends the deepest cause it reached. Out-of-memory and stack overflow
-  use prebuilt class-only reports and release an emergency memory reserve.
+  use prebuilt reports with empty stacks and release an emergency memory reserve.
 * A late UI probe takes three samples of the stack. The report has the part
   they share, so it ends at the method that takes too long, and the available EDT, process, system CPU and GC measurements.
   Empty samples produce a watchdog count. A late watcher produces
@@ -260,7 +261,7 @@ truncating a stack. The server decides titles and grouping.
   Repeated errors contribute to counts without repeating the report.
 * Only the extra values you explicitly declare below.
 
-The client never sends exception messages, source file
+Apart from the derived fields below, the client never sends exception messages, source file
 names, local paths, thread names, machine or user names, logs, command
 lines or a persistent identifier. Use nonpersonal names in your application
 metadata, code symbols and extra values. The destination sees the network
@@ -288,10 +289,64 @@ Up to 16 fixed fields accept booleans, nonnegative Integer or Long values
 through 2⁴⁰ and short release-style tokens. Choose values that satisfy the
 server's field rules. Never put user input or identifying data here.
 
+### Application detectors and details
+
+```java
+Icebase.configure().swing(false).tag("dev")
+    .declare("palette", "enum:light,dark")
+    .details(() -> Collections.singletonMap("palette", "dark"))
+    .install();
+Icebase.reportStall("Layout", stack, measurements);
+Icebase.reportStall(3);
+```
+
+Use the first report for a known event and the second for missed beats
+alone (1–100). A fixed event label must be 1–200 printable ASCII characters.
+Use no user input. A tag starts with a lowercase letter and contains up to
+32 lowercase letters, digits or hyphens. It prefixes the exception or
+violation class with a colon separator. The combined name is cut at 200.
+Watchdogs have no class. Omit the tag in production. Explicit
+`swing(false)` declares that you supply UI monitoring. This sends zero
+stalls on quiet beats. Leave auto detection on for unknown coverage.
+Repeated, rate-limited and queue-overflow stalls still count.
+
+Pass null for unavailable data. The client copies up to 512 stack elements.
+Leave the measurements map and nested lists unchanged after handing them
+over. Use Integer or Long for counters. Supply all three of `gc_window_ms`,
+`gc_time_ms` and `gc_count` together. Optional independent fields are
+`edt_cpu_ms`, `process_cpu_ms`, `system_cpu_pct`, `phys_free_mb` and
+`cpu_threads` (a List of maps). See [limits and shapes](PARITY.md#desktop-and-android).
+
+The details supplier runs on a daemon for each admitted ordinary report.
+It has two seconds. Failure or timeout leaves the base report intact.
+An uninterruptible supplier can prevent later details. Return printable
+strings for `os_arch`, `jre_version`, `java_vendor`, `max_memory_mb`,
+integers for `heap_used_mb`, `uptime_s`, `thread_count`, `thread_peak`,
+`thread_stack_mb`, and a List of maps for `thread_groups`. Invalid values
+are omitted and a warning names the field once. Declare dynamic extras with
+the same type as on the server, without the label (`bool`, `int:N`,
+`version:N`, `enum:a,b`, or, on desktop and Android, `text:N`).
+Mirror required pairs with `.declare("ready", "bool+duration")` and
+`.declare("duration", "int:500")`. If one is missing or invalid, both
+are omitted. Both fixed and dynamic fields share 16 slots.
+**Text can leak private data.** Even printable ASCII up to 800 characters
+can contain messages, paths, addresses or identifiers. Only use reviewed,
+application-controlled strings. Include any extras in your consent text.
+
+For an immediate process exit call `Icebase.reportNow(failure)` after
+installation. It bypasses report limits and saves directly on the caller
+for the next launch without network work. Encoding has a 400 ms budget
+(including at most 300 ms for details). A stuck throwable falls back to
+its class. Allow about 500 ms overall on healthy storage. Java cannot
+bound a synchronous filesystem call. A full or inaccessible disk can lose it.
+Prebuilt emergency reports skip callbacks. Out-of-memory failures include
+only a fixed category, and missing-class errors can include a validated
+class name from the JVM. No other message content is included.
+
 ## Agent
 
 With the same environment variables, launch your application with
-`java -javaagent:client/build/libs/icebase-client-1.0.0.jar -jar demo.jar`.
+`java -javaagent:client/build/libs/icebase-client-1.1.0.jar -jar demo.jar`.
 The agent calls start before main and changes no bytecode.
 
 ## Troubleshooting

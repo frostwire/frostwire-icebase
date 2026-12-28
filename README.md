@@ -39,7 +39,7 @@ freezes on real people's computers. This version is a rewrite in [Blood](https:/
 | --- | --- | --- |
 | Server: Spring Boot 2.7 to 4, servlets, Netty | yes | yes |
 | Desktop: Swing | yes | yes |
-| Android | yes | not yet, send the [JSON reports](docs/PARITY.md) yourself |
+| Android | yes | [API 26+](docs/ANDROID.md), crashes, UI stalls, exit counts and active sessions |
 | Native programs, such as Rust | yes | not needed, send the [JSON reports](docs/PARITY.md) |
 
 Icebase replaces Crashlytics and release health. It has no push messages, no database, no screen or
@@ -86,7 +86,7 @@ Use the application id shown by setup as `platform`. With defaults it is
 `app`. Send JSON reports to `POST /` and heartbeats to `POST /presence`.
 Use a fresh random session id on each launch. Use HTTPS for remote apps.
 The [Java client](docs/JAVA.md) catches crashes and detects Swing freezes.
-It also watches Spring Boot and servlet applications. Android comes later.
+It also watches Spring Boot and servlet applications.
 For other clients see the
 [wire format](docs/PARITY.md) and [application settings](docs/SETTINGS.md).
 

@@ -10,3 +10,6 @@ __pycache__/
 # make run, and a server started by hand in the checkout
 /.run/
 /*.sqlite3*
+/client/android/build/
+/client/android/sample/.gradle/
+/client/android/sample/build/

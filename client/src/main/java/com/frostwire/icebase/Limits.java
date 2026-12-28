@@ -13,11 +13,15 @@ final class Limits {
     void reset() { keys.clear(); count = 0; }
 
     boolean admit(long now, String key) {
+        count = Math.min(1000, count + 1);
+        return distinct(now,key);
+    }
+
+    boolean distinct(long now, String key) {
         if (keys.isEmpty() || now - window >= 60000) {
             window = now;
             keys.clear();
         }
-        count = Math.min(1000, count + 1);
         return keys.size() < 10 && keys.add(key);
     }
 

@@ -11,7 +11,12 @@ Use Blood **0.0.25**. The Makefile verifies the compiler version and uses
 | [Openwall crypt_blowfish](https://www.openwall.com/crypt/crypt_blowfish-1.3.tar.gz) in `c/crypt_blowfish/` | 1.3 | [Public domain with permissive fallback](c/crypt_blowfish/NOTICE) |
 | SQLite amalgamation in `c/sqlite/` | 3.55.0 | Public domain |
 
-The only package fetch is the pinned Blood HTTP dependency tree. SQLite
+The Android jar compiles against SDK platform 36 (Android SDK license).
+It depends only on the Java core. Tests use JUnit Jupiter 5.14.4 (EPL 2.0).
+The optional sample uses Android Gradle Plugin 9.5.3 (Apache 2.0),
+JUnit 4.13.2 (EPL 1.0) and Robolectric 4.18.1 (MIT) for local tests.
+
+The only Blood package fetch is the pinned HTTP dependency tree. SQLite
 is compiled locally with extension loading disabled and single-threaded
 access. Run one synchronous HTTP worker per process.
 

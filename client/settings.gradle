@@ -1,1 +1,10 @@
 rootProject.name = 'icebase-client'
+def sdk = new File(System.getenv('ANDROID_HOME') ?: System.getProperty('user.home') + '/Library/Android/sdk')
+def platform = new File(sdk, 'platforms/android-36/android.jar')
+if (platform.isFile()) {
+    include 'icebase-android'
+    project(':icebase-android').projectDir = file('android')
+    gradle.ext.androidPlatform = platform
+} else {
+    println 'Skipping icebase-android. Install SDK platform 36 and set ANDROID_HOME.'
+}

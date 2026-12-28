@@ -2,6 +2,7 @@ package com.frostwire.icebase;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Process-wide crash reporting. Configure before starting, once per JVM. */
 public final class Icebase {
@@ -9,8 +10,18 @@ public final class Icebase {
     final Map<String,String> values = new HashMap<>();
     final Map<String,Object> fields = new HashMap<>();
 
+    final Map<String,String> pairs = new HashMap<>();
+    final Map<String,Fields.Rule> declarations = new HashMap<>();
+    Supplier<? extends Map<String,?>> supplier;
     String springName;
     boolean web;
+    Mobile mobile;
+    String mapField;
+
+    static void wake() {
+        Reporter reporter = active;
+        if (reporter!=null) reporter.wake();
+    }
 
     private Icebase() {}
 
@@ -53,6 +64,72 @@ public final class Icebase {
             if (r != null) r.offer(failure);
         } catch (Throwable ignored) {}
     }
+
+    /** Queues a UI stall from an application detector.
+     * @param event fixed printable ASCII event name
+     * @param stack UI stack, or null
+     * @param measurements optional counters, immutable after submission
+     */
+    public static void reportStall(String event, StackTraceElement[] stack, Map<String,?> measurements) {
+        try {
+            Reporter r = active;
+            if (r != null) r.stall(event, stack, measurements, 0);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Reports an unresponsive UI without a stack.
+     * @param missed number of missed heartbeats from 1 to 100
+     */
+    public static void reportStall(int missed) {
+        try {
+            Reporter r = active;
+            if (r != null && missed > 0 && missed <= 100) r.stall(null, null, null, missed);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Saves a fatal failure locally for the next start. Bypasses rate limits.
+     * @param failure exception about to end the process
+     */
+    public static void reportNow(Throwable failure) {
+        try {
+            Reporter r = active;
+            if (r != null) r.fatal(failure);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Supplies optional fields on a background thread.
+     * @param source supplier of envelope values and declared extras
+     * @return this configuration
+     */
+    public Icebase details(Supplier<? extends Map<String,?>> source) {
+        supplier = source;
+        return this;
+    }
+
+    /** Declares a dynamic field registered on the server.
+     * @param name field name
+     * @param rule server type and limit without the display label
+     * @return this configuration
+     */
+    public Icebase declare(String name, String rule) {
+        int plus = rule==null ? -1 : rule.indexOf('+');
+        String mate = plus<0 ? null : rule.substring(plus+1);
+        Fields.Rule check = Fields.rule(plus<0 ? rule : rule.substring(0,plus));
+        if (Config.allowed(name, true) && check != null && !fields.containsKey(name)
+                && (mate==null || Config.allowed(mate,true) && !mate.equals(name))
+                && (fields.size()+declarations.size()<16 || declarations.containsKey(name))) {
+            declarations.put(name, check);
+            if (mate==null) pairs.remove(name);
+            else pairs.put(name,mate);
+        } else Fields.warn(name);
+        return this;
+    }
+
+    /** Prefixes top-level exception and violation classes.
+     * @param value lowercase tag without the colon
+     * @return this configuration
+     */
+    public Icebase tag(String value) { return set("tag", value); }
 
     /** Changes consent. Disabling discards pending reports on the worker.
      * @param enabled true to allow future reporting
@@ -210,7 +287,7 @@ public final class Icebase {
      * @return this configuration
      */
     public Icebase field(String name, Object value) {
-        if (Config.allowed(name, value) && (fields.size() < 16 || fields.containsKey(name)))
+        if (Config.allowed(name, value) && !declarations.containsKey(name) && (fields.size()+declarations.size() < 16 || fields.containsKey(name)))
             fields.put(name, value);
         else Config.warn("field");
         return this;

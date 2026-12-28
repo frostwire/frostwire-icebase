@@ -33,7 +33,7 @@ final class Transport {
             + "Content-Length: " + json.length() + "\r\n\r\n" + json).getBytes(US_ASCII);
         try (Socket raw = new Socket(Proxy.NO_PROXY)) {
             current = raw;
-            if (cancelled) return false;
+            if (cancelled || config.mobile!=null && !config.mobile.active()) return false;
             String address = !secure && "localhost".equalsIgnoreCase(host) ? "127.0.0.1" : host;
             raw.connect(new InetSocketAddress(address, port), 800);
             raw.setSoTimeout(800);

@@ -7,7 +7,7 @@ final class Json {
     Json put(String key, Object value) {
         if (out.length() > 1) out.append(',');
         out.append('"').append(key).append("\":");
-        if (value instanceof String) out.append('"').append(value).append('"');
+        if (value instanceof String) out.append('"').append(((String)value).replace("\\","\\\\").replace("\"","\\\"")).append('"');
         else out.append(value);
         return this;
     }

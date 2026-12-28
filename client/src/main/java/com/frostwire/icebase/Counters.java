@@ -1,6 +1,7 @@
 package com.frostwire.icebase;
 
 import java.lang.management.*;
+import java.util.*;
 
 final class Counters {
     private long collections, millis, process = -1, edt = -1;
@@ -22,16 +23,18 @@ final class Counters {
     }
 
     void append(Json json, Counters old, long elapsed) {
-        long window = Math.min(3600000, Math.max(1, elapsed));
-        json.put("gc_window_ms", window)
-            .put("gc_count", Math.min(1000000, Math.max(0, collections - old.collections)))
-            .put("gc_time_ms", Math.min(window, Math.max(0, millis - old.millis)));
-        cpu(json, "process_cpu_ms", old.process, process, 14745600000L);
-        cpu(json, "edt_cpu_ms", old.edt, edt, window);
-        if (system >= 0) json.put("system_cpu_pct", system);
+        Map<String,Object> values=new HashMap<>();
+        long window=Math.max(1,elapsed);
+        values.put("gc_window_ms",window);
+        values.put("gc_count",Math.max(0,collections-old.collections));
+        values.put("gc_time_ms",Math.min(window,Math.max(0,millis-old.millis)));
+        cpu(values,"process_cpu_ms",old.process,process);
+        cpu(values,"edt_cpu_ms",old.edt,edt);
+        if (system>=0) values.put("system_cpu_pct",system);
+        Fields.measurements(json,values);
     }
 
-    private static void cpu(Json json, String key, long before, long after, long max) {
-        if (before >= 0 && after >= before) json.put(key, Math.min(max, (after - before) / 1000000));
+    private static void cpu(Map<String,Object> values,String key,long before,long after) {
+        if (before>=0 && after>=before) values.put(key,(after-before)/1000000);
     }
 }
