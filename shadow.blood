@@ -1,0 +1,40 @@
+namespace icebase
+
+fn shadow_command(args: Vec<str>, copy: bool) -> u8 needs { Native } {
+    let old=args.get(1) ?? ""
+    let target=args.get(2) ?? ""
+    let since=""
+    let until=""
+    let mode=if copy { 2i32 } else { 0i32 }
+    let valid=args.len()<=8 && old!="" && target!="" && !old.starts_with("-") && !target.starts_with("-")
+        && old.len()<4096 && target.len()<4096
+    let i=3u64
+    while valid && i<args.len() {
+        let k=args.get(i) ?? ""
+        i+=1
+        if copy && k=="--dry-run" && mode==2 { mode=3; continue }
+        if !copy && k=="--json" && mode==0 { mode=1; continue }
+        let value=args.get(i) ?? ""
+        i+=1
+        if copy || value=="" || value.len()>32 { valid=false }
+        else if k=="--since" && since=="" { since=value.clone() }
+        else if k=="--until" && until=="" { until=value.clone() }
+        else { valid=false }
+    }
+    if !valid {
+        mode= -1
+        for arg in args.view_of() {
+            if !copy && arg=="--json" { mode=1 }
+        }
+    }
+    let code=provide { std.mem.Arena } {
+        Native.shadow(std.ffi.CStr.from_str(if valid { old.clone() } else { "" }) ?? c"",
+            std.ffi.CStr.from_str(if valid { target.clone() } else { "" }) ?? c"",
+            std.ffi.CStr.from_str(since) ?? c"",std.ffi.CStr.from_str(until) ?? c"",mode)
+    }
+    match code {
+        0 => 0
+        1 => 1
+        _ => 2
+    }
+}

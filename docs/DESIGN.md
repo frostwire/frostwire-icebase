@@ -275,7 +275,7 @@ What it means for the build:
 5. Application settings (done)
 6. `setup`, `doctor`, `backup`, the install script and the server guide (done)
 7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot (core and `swing` done)
-8. FrostWire's own server: a shadow first, then the switch (see below)
+8. FrostWire's own server: a shadow first, then the switch (see below). `compare` and `copy-status` are done, see [SHADOW.md](SHADOW.md)
 9. This repository becomes public, and the first release: packages for the server, the jar on dl.frostwire.com
 10. The `android` adapter, first beside Firebase in FrostWire and then instead of it
 
@@ -301,7 +301,7 @@ and heartbeat to the new server and ignores its answer, so clients always get PH
 
 | Compared | How |
 |---|---|
-| Reports | Both must have stored, dropped or refused the same ones. Stored ones are matched by their nonce, and every column has to be equal |
+| Reports | Both must have stored, dropped or refused the same ones. Every column has to be equal, and the time received within five seconds. The nonce is not stored, so equal reports are matched by number and time |
 | Issues | Fingerprint, title, status, counts, first and last seen |
 | Release metrics | Every finished hour and day. A heartbeat at the turn of the hour may count in the next one; the difference is shown, not hidden |
 | Dashboard and MCP | The same pages and calls, apart from times and tokens |

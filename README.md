@@ -30,5 +30,5 @@ For other clients see the
 [wire format](docs/PARITY.md) and [application settings](docs/SETTINGS.md).
 
 [Installation, HTTPS and backups](docs/INSTALL.md) ·
-[Server and MCP](docs/INGESTION.md) · [Design](docs/DESIGN.md) ·
+[Server and MCP](docs/INGESTION.md) · [Shadow and compare](docs/SHADOW.md) · [Design](docs/DESIGN.md) ·
 [Dependencies](DEPENDENCIES.md) · [MIT license](LICENSE)

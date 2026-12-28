@@ -176,3 +176,4 @@ int icebase_password(const char *plain, const char *hash) {
 #include "process.h"
 #include "backup.h"
 #include "probe.h"
+#include "compare/shadow.h"

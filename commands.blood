@@ -9,6 +9,8 @@ const HELP: str = r#"Usage: icebase COMMAND
   doctor                        Check installation and send a temporary report
   password [--yes]              Replace admin password (generate with --yes)
   token                         Generate a replacement MCP token
+  compare OLD_FOLDER NEW_FOLDER [--since UTC_TIME] [--until UTC_TIME] [--json]
+  copy-status OLD_FOLDER NEW_FOLDER [--dry-run]
   backup FILE                   Save both databases to a new private tar file
   mcp-config                    Print agent configuration using an environment variable
   uninstall [--purge]           Remove managed files. Purge also deletes databases.
@@ -92,6 +94,7 @@ fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Stdio, std
         std.sys.Stdio.write_out(std.bytes.of_str(HELP))?
         return 0
     }
+    if one(command,"compare copy-status") { return shadow_command(args,command=="copy-status") }
     let o=options(args,command) ?? return fail_start("invalid command or options. Run icebase help")?
     let lock=!o.dry && !one(command,"doctor mcp-config backup")
     let ok=provide { std.mem.Arena } {
