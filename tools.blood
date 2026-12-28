@@ -1,0 +1,135 @@
+namespace icebase
+
+fn unknown_keys(args: std.json.Value, allowed: std.json.Value) -> str {
+    let unknown = ""
+    for i in 0..args.len() {
+        let key = if args is .Object { keys, .. } { keys.get(i).clone() } else { "$i" }
+        if !has(allowed, key) {
+            if unknown == "" { unknown.push("unknown argument: ") } else { unknown.push(", ") }
+            unknown.push(key)
+        }
+    }
+    unknown
+}
+
+fn default_int(args: std.json.Value, name: str, fallback: i64) -> i64 {
+    if field(args, name).is_null() { fallback } else { number(args, name) }
+}
+
+fn call_tool(params: std.json.Value, now: i64) -> str needs { Native, std.sys.Env } {
+    let name = string(params, "name")
+    let args = field(params, "arguments")
+    if !optional_map(args) { return "invalid" }
+    for tool in elements(field(catalog(), "tools")).view_of() {
+        if name != string(tool, "name") { continue }
+        if name != "release_metrics" && !database(REPORTS) { return "" }
+        let props = field(field(tool, "inputSchema"), "properties")
+        let unknown = unknown_keys(args, props)
+        if unknown != "" { return invalid_arg(unknown) }
+        for k in ["status", "os", "product", "range"] {
+            if !has(args, k) { continue }
+            let words = match k {
+                "status" => STATUSES
+                "os" => SYSTEMS
+                "product" => PRODUCTS
+                _ => RANGES
+            }
+            if !one(string(args,k), words) { return invalid_arg("$k must be one of: ${words.replace(" ",", ")}") }
+        }
+        match name {
+            "list_issues" => return list_tool(args)
+            "get_issue" => return get_tool(args)
+            "set_issue_status" => return change_tool(args)
+            "release_metrics" => return metrics_tool(args, now)
+            _ => return "invalid"
+        }
+    }
+    "invalid"
+}
+
+fn list_tool(args: std.json.Value) -> str needs { Native } {
+    let build = string(args, "build")
+    if !field(args,"build").is_null() && !fits(build, 9, DIGITS) {
+        return invalid_arg("build must be a build number, e.g. \"333\"")
+    }
+    let since = ""
+    if !field(args,"since").is_null() {
+        since = cutoff(string(args,"since"))
+        if since == "" { return invalid_arg("since must be an ISO-8601 time, e.g. 2026-10-20T00:00:00Z") }
+    }
+    let limit = default_int(args, "limit", 50)
+    if limit < 1 || limit > 200 { return invalid_arg("limit must be between 1 and 200") }
+    issue_list(issue_page(IssueFilter {
+        status: field(args,"status").as_str() ?? "open", build, os: string(args,"os"),
+        platform: string(args,"product"), since, fingerprint: "", limit
+    }))
+}
+
+fn prefix_ok(p: str) -> bool { p.len() >= 8 && fits(p, 64, "0123456789abcdef") }
+
+fn get_tool(args: std.json.Value) -> str needs { Native } {
+    let p = string(args, "fingerprint")
+    if !prefix_ok(p) { return invalid_arg("fingerprint must be at least 8 hex characters") }
+    let found = resolve(p)
+    if found.is_null() { return "" }
+    let n = number(found, "matches")
+    if n != 1 { return invalid_arg("$p matches $n issues; give a longer prefix") }
+    let offset = default_int(args, "report", 0)
+    if offset < 0 { return invalid_arg("report must be 0 or greater") }
+    let fp = string(found, "fingerprint")
+    let page = issue_page(IssueFilter {
+        status: "", build: "", os: "", platform: "", since: "", fingerprint: fp.clone(), limit: 1
+    })
+    if page.is_null() { return "" }
+    if page.len() == 0 { return invalid_arg("issue not found") }
+    let reports = report_at(fp, offset)
+    if reports.is_null() { return "" }
+    tool_text(copy_text(first_row(page), first_row(reports), offset), false)
+}
+
+fn short_prefix(v: std.json.Value) -> str {
+    let p = v.as_str() ?? "?"
+    if p.len() <= 64 { return p }
+    let end = 64u64
+    while end > 0 && (p.byte(end) & 192) == 128 { end -= 1 }
+    p[0..end].clone()
+}
+
+fn change_tool(args: std.json.Value) -> str needs { Native } {
+    let status = string(args, "status")
+    let prefixes = field(args, "fingerprints")
+    if status == "" || !prefixes.is_array() || prefixes.len() == 0 || prefixes.len() > 50 {
+        return invalid_arg("give a status and 1 to 50 fingerprints")
+    }
+    // Resolve the whole batch first so repeated prefixes show the same old status.
+    let updates = std.buf.new<str>()
+    let out = ""
+    for v in elements(prefixes).view_of() {
+        if out != "" { out.push("\n") }
+        let p = v.as_str() ?? ""
+        if !prefix_ok(p) {
+            out.push("${short_prefix(v)}: not a fingerprint prefix (at least 8 hex characters), skipped")
+            continue
+        }
+        let row = resolve(p)
+        if row.is_null() { return "" }
+        let n = number(row, "matches")
+        if n != 1 { out.push("$p: $n matches, skipped") }
+        else {
+            updates.push(string(row, "fingerprint"))
+            out.push("${string(row,"id")}: ${string(row,"status")} -> $status")
+        }
+    }
+    for fp in updates.view_of() { if !set_status(fp, status) { return "" } }
+    tool_text(out, false)
+}
+
+fn metrics_tool(args: std.json.Value, now: i64) -> str needs { Native, std.sys.Env } {
+    let top = default_int(args,"top",3)
+    if top < 1 || top > 8 { return invalid_arg("top must be between 1 and 8") }
+    let platform = field(args,"product").as_str() ?? "desktop"
+    let span = field(args,"range").as_str() ?? "24h"
+    let rows = release_series(platform, span, top, now)
+    if rows.is_null() { return "" }
+    metrics_output(rows, platform, span)
+}

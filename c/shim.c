@@ -5,13 +5,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <CommonCrypto/CommonDigest.h>
-#include <CommonCrypto/CommonHMAC.h>
-#else
+#include "sha256/sha256.h"
+#ifdef __linux__
 #include <crypt.h>
-#include <openssl/hmac.h>
-#include <openssl/sha.h>
 #endif
 
 // One synchronous Blood handler at a time. No borrowed memory survives a call.
@@ -114,15 +110,45 @@ long long icebase_run(int count) {
 // Empty key selects SHA-256 for grouping. Session HMAC requires a decoded key.
 int icebase_digest(const unsigned char *p, size_t n, const unsigned char *key,
                    size_t k, unsigned char *out, size_t cap) {
-    if (!n || n > 131072 || cap != 32 || k > 4096 || (k && k < 32)) return 0;
-#ifdef __APPLE__
-    if (k) CCHmac(kCCHmacAlgSHA256, key, k, p, n, out);
-    else CC_SHA256(p, (CC_LONG)n, out);
+    if (n > 131072 || cap != 32 || k > 4096) return 0;
+    if (k) hmac_sha256(key, k, p, n, out);
+    else {
+        SHA256_CTX ctx;
+        sha256_init(&ctx);
+        sha256_update(&ctx, p, n);
+        sha256_final(&ctx, out);
+    }
     return 1;
-#else
-    if (k) return HMAC(EVP_sha256(), key, (int)k, p, n, out, NULL) != NULL;
-    return SHA256(p, n, out) != NULL;
-#endif
+}
+
+void icebase_clear(unsigned char *p, size_t n) {
+    if (n <= 4098) sha256_clear(p, n);
+}
+
+// Public, fixed lengths only. Volatile keeps every byte in the comparison.
+int icebase_equal(const char *a, size_t n, const char *b, size_t m) {
+    if (n != m || (n != 64 && n != 60)) return 0;
+    volatile unsigned char diff = 0;
+    for (size_t i = 0; i < n; i++) diff |= a[i] ^ b[i];
+    return diff == 0;
+}
+
+// Each query row is one nonempty JSON string. Size first, then copy it.
+// Zero ends the cursor, -1 signals failure. A negative count cancels.
+long long icebase_next(int count) {
+    int rc = stmt && count == sqlite3_bind_parameter_count(stmt) ? sqlite3_step(stmt) : SQLITE_ERROR;
+    if (rc == SQLITE_ROW && sqlite3_column_text(stmt, 0)) {
+        int n = sqlite3_column_bytes(stmt, 0);
+        if (n > 0 && n <= 1048576) return n;
+    }
+    finish();
+    return rc == SQLITE_DONE ? 0 : -1;
+}
+
+int icebase_copy(unsigned char *p, size_t n) {
+    if (!stmt || !n || n > 1048576 || n != (size_t)sqlite3_column_bytes(stmt, 0)) return 0;
+    memcpy(p, sqlite3_column_text(stmt, 0), n);
+    return 1;
 }
 
 // macOS crypt lacks bcrypt. Reject unsupported formats and crypt error markers.
@@ -132,9 +158,7 @@ int icebase_password(const char *plain, const char *hash) {
         !strchr("aby", hash[2]) || hash[3] != '$') return 0;
     const char *value = crypt(plain, hash);
     if (!value || strlen(value) != 60) return 0;
-    unsigned char different = 0;
-    for (int i = 0; i < 60; ++i) different |= hash[i] ^ value[i];
-    return different == 0;
+    return icebase_equal(hash, 60, value, 60);
 #else
     return 0;
 #endif

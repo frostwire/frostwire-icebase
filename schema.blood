@@ -57,7 +57,7 @@ fn metrics_schema() -> bool needs { Native } {
             bucket TEXT NOT NULL,
             PRIMARY KEY (period, bucket)
         ) WITHOUT ROWID") { return false }
-    upgrade_metrics()
+    upgrade_metrics() && pending_metrics()
 }
 
 fn column(table: str, name: str) -> i64 needs { Native } {

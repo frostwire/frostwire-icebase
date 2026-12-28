@@ -1,0 +1,77 @@
+namespace icebase
+
+// Indent generated tool data only. Strings are escaped at each JSON boundary.
+fn pretty(v: std.json.Value, pad: str) -> str {
+    if v.is_str() { return quoted(v.as_str() ?? "") }
+    if !v.is_array() && !v.is_object() { return v.encode() }
+    if v.len() == 0 { return v.encode() }
+    let inner = "$pad    "
+    let out = if v.is_array() { "[" } else { "{" }
+    let children = elements(v)
+    for i in 0..children.len() {
+        if i != 0 { out.push(",") }
+        out.push("\n$inner")
+        if v is .Object { keys, .. } { out.push("${quoted(keys.get(i))}: ") }
+        out.push(pretty(children.get(i), inner))
+    }
+    out.push("\n$pad")
+    out.push(if v.is_array() { "]" } else { "}" })
+    out
+}
+
+fn tool_text(text: str, failed: bool) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${quoted(text)}}],\"isError\":$failed}"
+}
+
+fn invalid_arg(message: str) -> str { tool_text(message, true) }
+
+fn tool_data(json: str) -> str {
+    let value = std.json.Value.parse(json) ?? std.json.Value.Null
+    if value.is_null() { return "" }
+    tool_text(pretty(value, ""), false)
+}
+
+fn os_list(row: std.json.Value) -> str {
+    let out = "["
+    let present = elements(field(row, "os"))
+    for name in std.text.split("$SYSTEMS other", " ") {
+        for family in present.view_of() {
+            if family.as_str() == .Some(name.clone()) {
+                if out.len() > 1 { out.push(",") }
+                out.push(quoted(name))
+            }
+        }
+    }
+    out.push("]")
+    out
+}
+
+fn issue_list(rows: std.json.Value) -> str {
+    if rows.is_null() { return "" }
+    let total = if rows.len() > 0 { number(first_row(rows), "total") } else { 0i64 }
+    let json = "{\"total\":$total,\"returned\":${rows.len()},\"issues\":["
+    let comma = ""
+    for row in elements(rows).view_of() {
+        let r = title_report(row)
+        json.push("$comma{\"id\":${quoted(string(row,"id"))},\"title\":${quoted(issue_title(r,false))},\"raw_title\":${quoted(issue_title(r,true))}")
+        for k in ["status", "occurrences", "first_seen", "last_seen", "builds", "platforms"] {
+            let v = field(row, k)
+            json.push(",\"$k\":")
+            // PHP serializes consecutive integer keys starting at zero as a list.
+            if k == "builds" && v is .Object { keys, values } {
+                let list = true
+                for i in 0..keys.len() { if keys.get(i) != "$i" { list = false } }
+                if list {
+                    let array = std.json.Value.List { items: values.clone() }
+                    json.push(array.encode())
+                    continue
+                }
+            }
+            json.push(v.encode())
+        }
+        json.push(",\"os\":${os_list(row)}}")
+        comma = ","
+    }
+    json.push("]}")
+    tool_data(json)
+}

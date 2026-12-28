@@ -1,0 +1,74 @@
+namespace icebase
+
+struct IssueFilter {
+    status: str, build: str, os: str, platform: str, since: str, fingerprint: str, limit: i64
+}
+
+fn first_row(rows: std.json.Value) -> std.json.Value {
+    if rows is .List { items } {
+        if items.len() > 0 { return items.get(0).clone() }
+    }
+    .Null
+}
+
+// Normalize to the same UTC precision as the stored timestamps. SQLite also
+// accepts day offsets as a separate modifier.
+fn cutoff(value: str) -> str needs { Native } {
+    if !printable(value, 128) { return "" }
+    let pair = split_first(value.trim(), " ")
+    let relative = begins(pair.after, "+-") && pair.after.contains(" ")
+    let date = if relative { pair.before } else { value.clone() }
+    let delta = if relative { pair.after } else { "+0 seconds" }
+    let result = query(c"SELECT json_object('at',strftime('%Y-%m-%dT%H:%M:%SZ',?1,?2))",
+        [date, delta])
+    string(first_row(result), "at")
+}
+
+// Filter on a single report, then summarize the whole issue. Limit the
+// expensive payload and breakdown lookups to the selected page.
+fn issue_page(f: IssueFilter) -> std.json.Value needs { Native } {
+    query(c"WITH page AS MATERIALIZED (
+        SELECT i.*,count(*) OVER () AS total FROM issues i
+        WHERE (?1='' OR status=?1) AND last_seen_at>=?5 AND (?6='' OR fingerprint=?6)
+        AND CASE WHEN ?2='' AND ?3='' AND ?4='' THEN
+            EXISTS(SELECT 1 FROM reports WHERE issue_fingerprint=i.fingerprint)
+        ELSE fingerprint IN (SELECT issue_fingerprint FROM reports
+            WHERE (?2='' OR app_build=?2) AND (?3='' OR os_family=?3) AND (?4='' OR platform=?4)) END
+        ORDER BY last_seen_at DESC,fingerprint LIMIT ?7)
+        SELECT json_object('total',total,'fingerprint',fingerprint,'id',substr(fingerprint,1,12),
+            'status',status,'occurrences',occurrence_count,'viewed',viewed_count,
+            'first_seen',first_seen_at,'last_seen',last_seen_at,
+            'platforms',group_concat(DISTINCT platform),'os',json_group_array(DISTINCT os_family),
+            'types',json_group_array(DISTINCT report_type),
+            'builds',json((SELECT json_group_object(app_build,n) FROM (
+                SELECT app_build,count(*) AS n FROM reports WHERE issue_fingerprint=page.fingerprint
+                GROUP BY app_build ORDER BY CAST(app_build AS INTEGER),app_build))),
+            'oldest',(SELECT payload_json FROM reports WHERE issue_fingerprint=page.fingerprint ORDER BY id LIMIT 1))
+        FROM page JOIN reports ON issue_fingerprint=fingerprint
+        GROUP BY fingerprint ORDER BY last_seen_at DESC,fingerprint",
+        [f.status.clone(), f.build.clone(), f.os.clone(), f.platform.clone(), f.since.clone(),
+         f.fingerprint.clone(), "${f.limit}"])
+}
+
+fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
+    query(c"SELECT json_object('received',received_at,'type',report_type,'platform',platform,
+        'version',app_version,'build',app_build,'payload',payload_json)
+        FROM reports WHERE issue_fingerprint=?1 ORDER BY id DESC LIMIT 1 OFFSET ?2",
+        [fp.clone(), "$offset"])
+}
+
+fn title_report(row: std.json.Value) -> std.json.Value {
+    parse_body(std.bytes.of_str(string(row, "oldest")), 7)
+}
+
+fn resolve(prefix: str) -> std.json.Value needs { Native } {
+    first_row(query(c"SELECT json_object('matches',count(*),'fingerprint',fingerprint,
+        'id',substr(fingerprint,1,12),'status',status) FROM issues
+        WHERE fingerprint GLOB (?1 || '*') AND EXISTS
+            (SELECT 1 FROM reports WHERE issue_fingerprint=fingerprint)", [prefix.clone()]))
+}
+
+fn set_status(fp: str, status: str) -> bool needs { Native } {
+    one(status, STATUSES) && run(c"UPDATE issues SET status=?1 WHERE fingerprint=?2",
+        [status.clone(), fp.clone()]) == 1
+}

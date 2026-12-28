@@ -1,0 +1,62 @@
+namespace icebase
+
+fn authorized(header: str, digest: str) -> bool needs { Native } {
+    if header.len() < 39 || header.len() > 263 { return false }
+    let token = header.strip_prefix("Bearer ") ?? ""
+    if !fits(token, 256, "$WORD.~+/=-") { return false }
+    Native.equal(std.bytes.of_str(hash_hex(token, b"")), std.bytes.of_str(digest)) == 1
+}
+
+fn quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_non_ascii: true })
+    out.to_str() ?? ""
+}
+
+fn rpc_error(id: str, code: i32, message: str) -> http.Response {
+    let status = if code == -32700 || code == -32600 { 400u16 } else { 200u16 }
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":${quoted(message)}}}"
+    http.Response.text(status, move body).with_content_type("application/json")
+}
+
+fn optional_map(v: std.json.Value) -> bool { v.is_null() || ((v.is_array() || v.is_object()) && v.len() <= 64) }
+
+fn rpc_dispatch(msg: std.json.Value, now: i64) -> http.Response needs { Native, std.sys.Env } {
+    let method = field(msg, "method")
+    let key = field(msg, "id")
+    if msg.len() > 64 || string(msg, "jsonrpc") != "2.0" || !method.is_str()
+        || (has(msg, "id") && !key.is_str() && key.as_i64() is .None) {
+        return rpc_error("null", -32600, "Invalid Request")
+    }
+    if !has(msg, "id") { return http.Response.empty(202) }
+    let id = if key.is_str() { quoted(key.as_str() ?? "") } else { key.encode() }
+    let params = field(msg, "params")
+    if !optional_map(params) { return rpc_error(id, -32602, "Invalid params") }
+    let result = match method.as_str() ?? "" {
+        "initialize" => initialize(params)
+        "ping" => "{}"
+        "tools/list" => catalog().encode()
+        "tools/call" => call_tool(params, now)
+        _ => return rpc_error(id, -32601, "Method not found")
+    }
+    if result == "" { return rpc_error(id, -32603, "Internal error") }
+    if result == "invalid" { return rpc_error(id, -32602, "Invalid params") }
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}"
+    http.Response.text(200, move body).with_content_type("application/json")
+}
+
+fn mcp(req: http.Request, now: i64, json: bool) -> http.Response needs { Native, std.sys.Env } {
+    let digest = mcp_digest()
+    if digest == "" { return problem(503, "mcp_disabled") }
+    if (req.header("Origin") ?? "") != "" { return problem(403, "forbidden_origin") }
+    if !authorized(req.header("Authorization") ?? "", digest) {
+        return problem(401, "unauthorized").with_header("WWW-Authenticate", "Bearer")
+    }
+    if req.method() != .Post { return problem(405, "method_not_allowed").with_header("Allow", "POST") }
+    if !json { return problem(415, "unsupported_media_type") }
+    let body = req.body_bytes()
+    if body.len > 65536 {
+        if req.header("Content-Length") is .None { return problem(413, "request_too_large") }
+    } else if decode_body(body, 15) is .Some(msg) { return rpc_dispatch(msg, now) }
+    rpc_error("null", -32700, "Parse error")
+}

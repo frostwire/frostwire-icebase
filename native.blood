@@ -8,6 +8,10 @@ extern service Native {
     fn bind(index: i32, value: [u8]) -> i32 = "icebase_bind"
     fn run(count: i32) -> i64 = "icebase_run"
     fn digest(data: [u8], key: [u8], mut out: [u8]) -> i32 = "icebase_digest"
+    fn clear(mut data: [u8]) = "icebase_clear"
+    fn equal(a: [u8], b: [u8]) -> i32 = "icebase_equal"
+    fn next(count: i32) -> i64 = "icebase_next"
+    fn copy(mut out: [u8]) -> i32 = "icebase_copy"
     fn password(plain: std.ffi.CStr, hash: std.ffi.CStr) -> i32 = "icebase_password"
 }
 
@@ -17,14 +21,46 @@ fn hash_hex(data: str, key: [u8]) -> str needs { Native } {
     std.text.to_hex(out)
 }
 
-fn run(sql: std.ffi.CStr, args: [str]) -> i64 needs { Native } {
+fn prepare(sql: std.ffi.CStr, args: [str]) -> i32 needs { Native } {
     if args.len > 16 || Native.prepare(sql) == 0 { return -1 }
     let count = 0i32
     for value in args {
         count += 1
         if Native.bind(count, std.bytes.of_str(value)) == 0 { return -1 }
     }
-    Native.run(count)
+    count
+}
+
+fn run(sql: std.ffi.CStr, args: [str]) -> i64 needs { Native } {
+    Native.run(prepare(sql, args))
+}
+
+// Bound both row count and total materialized bytes. Null means failure.
+fn query(sql: std.ffi.CStr, args: [str]) -> std.json.Value needs { Native } {
+    let count = prepare(sql, args)
+    let rows = std.buf.new<std.json.Value>()
+    let remaining = 16777216i64
+    loop {
+        let n = Native.next(count)
+        if n == 0 { return .List { items: move rows } }
+        if n < 0 || n > remaining || rows.len() >= 1024 {
+            Native.next(-1)
+            return .Null
+        }
+        remaining -= n
+        let size = n.to_u64()
+        let data = Vec.filled<u8>(size, 0)
+        if Native.copy(mut data.items.slice_mut(0, size)) == 0 {
+            Native.next(-1)
+            return .Null
+        }
+        let row = std.json.Value.parse_bytes(data) ?? std.json.Value.Null
+        if row.is_null() {
+            Native.next(-1)
+            return .Null
+        }
+        rows.push(move row)
+    }
 }
 
 fn exec(sql: std.ffi.CStr) -> bool needs { Native } { run(sql, []) >= 0 }

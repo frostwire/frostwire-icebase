@@ -7,7 +7,7 @@ issues, shows them on a dashboard, and gives them to coding agents through MCP.
 It already works for FrostWire, written in PHP. This project is the rewrite in
 [Blood](https://github.com/anomalyco/blood), for every Java developer.
 
-Status: [report and presence ingestion](INGESTION.md) is implemented. The rest is planned.
+[Reports, presence and MCP](INGESTION.md) are implemented. The dashboard is next.
 
 ## Goals
 
@@ -233,7 +233,8 @@ its cryptography has not been audited. So:
 - **One exact compiler version** is pinned. Updating it is a change of its own, with all tests.
 - **nginx or another proxy does HTTPS.** The server listens on 127.0.0.1 unless told otherwise.
 - **SQLite is the C library**, compiled in. Blood has its own, but these are people's databases.
-- **Passwords, HMAC and random numbers come from established C libraries**, not `std.crypto`.
+- **SHA-256 and HMAC use the same [vendored C code](../DEPENDENCIES.md)** on every system.
+  The static Linux build uses musl for password verification.
 - **C calls sit in one small package**, the only one allowed to make them.
 - **A trap ends the process**, so systemd restarts it, and the tests send it hostile input. Live
   counts are kept in memory and return within a minute; everything else is in SQLite.
@@ -268,7 +269,7 @@ What it means for the build:
 
 1. Parity tests that pass against the PHP server
 2. A trial of the risky parts: SQLite, password hashes and HTTP in one static Linux program, with memory and speed measured (done, see above)
-3. Reports, heartbeat and MCP
+3. Reports, heartbeat and MCP (done)
 4. The dashboard
 5. Settings for applications other than FrostWire
 6. `setup`, `doctor`, `backup`, the install script and the server guide

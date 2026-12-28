@@ -1,0 +1,64 @@
+namespace icebase
+
+// Slot zero is the product total. Positive slots are ranked releases, then
+// a catch-all. Counters n/r/c/k/s are sessions, known releases, crashes,
+// sessions with stall coverage and stalls. Include yesterday's matching hour even outside the visible axis.
+fn release_series(platform: str, span: str, top: i64, now: i64) -> std.json.Value needs { Native, std.sys.Env } {
+    if !one(span, RANGES) || !product(platform) || top < 1 || top > 8 { return .Null }
+    if !database(METRICS) || !roll_up(now) { return .Null }
+    let hourly = span == "24h"
+    let period = if hourly { "hour" } else { "day" }
+    let count = if hourly { 24i64 } else if span == "7d" { 7i64 } else { 30i64 }
+    let step = if hourly { 3600i64 } else { 86400i64 }
+    let width = if hourly { 13u64 } else { 10u64 }
+    let first = stamp(now - (count-1)*step)[0..width].clone()
+    let history = stamp(now - (2*count-1)*step)[0..width].clone()
+    let last = stamp(now)[0..width].clone()
+    let yesterday = stamp(now-86400)[0..width].clone()
+    query(c"WITH RECURSIVE
+        axis(i,bucket) AS (
+            SELECT 0,?3 UNION ALL
+            SELECT i+1,substr(strftime('%Y-%m-%dT%H',?7-(i+1)*?8,'unixepoch'),1,length(?3))
+            FROM axis WHERE i+1 < CAST(?9 AS INTEGER)),
+        cells(bucket,version,build,n,c,k,s) AS MATERIALIZED (
+            SELECT bucket,app_version,app_build,sessions,crashed_sessions,stall_known_sessions,stalled_sessions
+            FROM release_metrics WHERE period=?1 AND platform=?2 AND bucket BETWEEN ?5 AND ?3
+            UNION ALL
+            SELECT bucket,app_version,app_build,sessions,crashed_sessions,stall_known_sessions,stalled_sessions
+            FROM pending_metrics WHERE period=?1 AND platform=?2 AND bucket BETWEEN ?5 AND ?3),
+        ranked AS (
+            SELECT build,sum(n) AS activity FROM cells WHERE build!='unknown' AND bucket>=?4
+            GROUP BY build HAVING activity>0
+            ORDER BY activity DESC,CAST(build AS INTEGER) DESC,build LIMIT ?6),
+        slots(slot,build) AS (
+            SELECT row_number() OVER (ORDER BY activity DESC,CAST(build AS INTEGER) DESC,build),build FROM ranked
+            UNION ALL SELECT 0,NULL UNION ALL SELECT 9,NULL),
+        grouped AS (
+            SELECT bucket,coalesce(slot,9) AS idx,n,
+                CASE WHEN cells.build!='unknown' THEN n ELSE 0 END AS known,c,k,s
+            FROM cells LEFT JOIN slots USING(build) WHERE bucket>=min(?4,?10)),
+        series AS (
+            SELECT slot,build,dates.bucket,coalesce(sum(n),0) AS n,coalesce(sum(known),0) AS r,
+                coalesce(sum(c),0) AS c,coalesce(sum(k),0) AS k,coalesce(sum(s),0) AS s
+            FROM slots CROSS JOIN (SELECT bucket FROM axis UNION SELECT ?10) AS dates
+            LEFT JOIN grouped ON grouped.bucket=dates.bucket AND (slot=0 OR idx=slot)
+            GROUP BY slot,dates.bucket)
+        SELECT json_object('slot',slot,'build',build,'period',?1,'last',?3,'previous',?10,
+            'versions',json((SELECT json_group_array(DISTINCT version) FROM cells WHERE cells.build=series.build)),
+            'window',json_object('n',sum(n) FILTER(WHERE bucket>=?4),'r',sum(r) FILTER(WHERE bucket>=?4),
+                'c',sum(c) FILTER(WHERE bucket>=?4),'k',sum(k) FILTER(WHERE bucket>=?4),'s',sum(s) FILTER(WHERE bucket>=?4)),
+            'points',json_group_object(bucket,json_object('n',n,'r',r,'c',c,'k',k,'s',s) ORDER BY bucket))
+        FROM series GROUP BY slot ORDER BY slot",
+        [period, platform.clone(), last, first, history, "$top", "$now", "$step", "$count", yesterday])
+}
+
+fn release_label(row: std.json.Value, platform: str) -> str {
+    if number(row,"slot") == 9 { return "All other versions" }
+    let version = ""
+    for v in elements(field(row,"versions")).view_of() {
+        let candidate = v.as_str() ?? ""
+        if version == "" || newer_version(candidate, version) { version = candidate.clone() }
+    }
+    if platform == "cli" { return version }
+    "$version (${string(row,"build")})"
+}

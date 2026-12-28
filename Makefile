@@ -2,7 +2,9 @@
 BLOOD ?= $(HOME)/.local/share/blood/0.0.25/blood
 export PYTHONDONTWRITEBYTECODE := 1
 
-CASES := transport java stacks combinations groups cli dropped rollback busy heartbeat sessions short_key
+CASES := transport java stacks combinations groups cli dropped rollback busy heartbeat sessions short_key \
+         titles grouping schema existing legacy lifecycle large_filter rollup ranking access protocol \
+         arguments changes listing short_bearer long_bearer copies
 
 .PHONY: build check test parity gates version
 
@@ -11,7 +13,7 @@ build: icebase
 version:
 	@$(BLOOD) --version | grep '^blood 0\.0\.25 '
 
-icebase: $(filter-out %_tests.blood,$(wildcard *.blood)) package.lock c/shim.c c/sqlite/sqlite3.c c/sqlite/sqlite3.h | version
+icebase: $(filter-out %_tests.blood,$(wildcard *.blood)) package.lock c/sha256/sha256.c c/sha256/sha256.h c/shim.c c/sqlite/sqlite3.c c/sqlite/sqlite3.h | version
 	$(BLOOD) build icebase.main --release --frozen -o $@
 
 check: version
@@ -27,5 +29,15 @@ parity: build
 		python3 tests/parity/run.py --target command --only $$c -- ./icebase; \
 	done
 	python3 tests/ingestion.py
+	python3 tests/mcp_limits.py
 
 gates: check test parity
+
+.PHONY: linux linux-x86_64 linux-aarch64
+linux: linux-x86_64 linux-aarch64
+
+linux-x86_64 linux-aarch64: linux-%: version
+	@set -e; root="$${BLOOD_MUSL_SYSROOT:-/}"; \
+	if test -d "$$root/musl-$*"; then root="$$root/musl-$*"; fi; \
+	BLOOD_CPU=generic BLOOD_MUSL_SYSROOT="$$root" $(BLOOD) build icebase.main --release --frozen \
+	    --target $*-linux-musl -o icebase-linux-$*

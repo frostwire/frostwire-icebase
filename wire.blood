@@ -2,6 +2,10 @@ namespace icebase
 
 // Check depth before constructing a recursive DOM, including overwritten values.
 fn parse_body(raw: [u8], limit: u64) -> std.json.Value {
+    decode_body(raw, limit) ?? std.json.Value.Null
+}
+
+fn decode_body(raw: [u8], limit: u64) -> Option<std.json.Value> {
     let depth = 0u64
     let quoted = false
     let escaped = false
@@ -12,15 +16,15 @@ fn parse_body(raw: [u8], limit: u64) -> std.json.Value {
         else if !quoted {
             if b == 91 || b == 123 {
                 depth += 1
-                if depth > limit { return .Null }
+                if depth > limit { return .None }
             } else if b == 93 || b == 125 {
-                if depth == 0 { return .Null }
+                if depth == 0 { return .None }
                 depth -= 1
             }
         }
     }
-    let doc = std.json.Value.parse_bytes(raw) ?? std.json.Value.Null
-    normalize(doc)
+    try { return .Some(normalize(std.json.Value.parse_bytes(raw)?)) }
+    catch { std.json.Bad { .. } => return .None }
 }
 
 // PHP keeps the first position and last value. Numeric lists include {}.
@@ -36,7 +40,8 @@ fn normalize(v: std.json.Value) -> std.json.Value {
             let child = normalize(values.get(i))
             if pos < names.len() { fields.set(pos, move child) }
             else {
-                if pos >= 64 { return .Null }
+                // Preserve oversize collections for rejection. Null could select a default.
+                if pos >= 64 { return v.clone() }
                 if k != "$pos" { list = false }
                 names.push(k.clone())
                 fields.push(move child)
@@ -46,7 +51,7 @@ fn normalize(v: std.json.Value) -> std.json.Value {
         return .Object { keys: move names, values: move fields }
     }
     if v is .List { items } {
-        if items.len() > 64 { return .Null }
+        if items.len() > 64 { return v.clone() }
         let out = std.buf.new<std.json.Value>()
         for i in 0..items.len() { out.push(normalize(items.get(i))) }
         return .List { items: move out }

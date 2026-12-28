@@ -7,16 +7,23 @@ Use Blood **0.0.25**. The Makefile verifies the compiler version and uses
 | --- | --- | --- |
 | Blood `http` | 0.1.0 from Blood tag `v0.0.25`, commit `427981f4d5a53da52eaa1f70b75170bd23c2de46` | MIT |
 | `html`, `schedule`, `tls`, `tls.io` pulled by `http` | 0.1.0 from the same commit | MIT |
+| [SHA-256](https://github.com/B-Con/crypto-algorithms/tree/cfbde48414baacf51fc7c74f275190881f037d32) in `c/sha256/` | crypto-algorithms `cfbde48414baacf51fc7c74f275190881f037d32` | [Public domain](https://github.com/B-Con/crypto-algorithms/blob/cfbde48414baacf51fc7c74f275190881f037d32/README.md) |
 | SQLite amalgamation in `c/sqlite/` | 3.55.0 | Public domain |
 
 The only package fetch is the pinned Blood HTTP dependency tree. SQLite
 is compiled locally with extension loading disabled and single-threaded
 access. Run one synchronous HTTP worker per process.
 
-SHA-256 and HMAC use system CommonCrypto on macOS and OpenSSL libcrypto
-on Linux. Linux builds need local development headers and libraries for
-libcrypto and libcrypt with bcrypt support. The password function fails
-closed on macOS. The ingestion endpoints do not use password authentication.
+The vendored SHA-256 is adapted from Brad Conte's public-domain implementation,
+provided without warranty. Local changes include an unsigned shift for the high
+byte, a size-based update loop and clearing the schedule and context. The local
+HMAC wrapper is MIT licensed under [LICENSE](LICENSE). The same sources build
+on both platforms. [Tests](crypto_tests.blood) cover [NIST SHA-256 examples](https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA256.pdf)
+and [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231.html) cases 1, 2, 6 and 7.
+
+The static Linux build uses musl's `crypt` for bcrypt. The password function
+fails closed on macOS. None of the implemented routes uses password authentication.
+See [the build instructions](docs/INGESTION.md#static-linux-builds) for sysroots.
 
 The tests use Python 3.9 or later and its standard library. The optional
 memory measurement uses the system `ps` command.

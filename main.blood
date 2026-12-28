@@ -10,16 +10,17 @@ fn problem(status: u16, code: str) -> http.Response {
     http.Response.json(status, Problem { error: code.clone() })
 }
 
-fn ingest(req: http.Request, now: i64) -> http.Response needs { Native, std.sys.Env } {
+fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, std.sys.Env } {
     let path = std.text.from_utf8_slice(req.path()) ?? ""
+    let header = req.header("Content-Type") ?? ""
+    let media = split_first(header, ";")
+    let json = std.text.ascii_lower_str(media.before.trim()) == "application/json"
+    if path == "/mcp.php" { return mcp(req, now, json) }
     let presence = path == "/presence.php"
     if !presence && path != "/" { return http.Response.empty(404) }
     let raw = req.body_bytes()
     let oversized = !presence && raw.len > 65536
     if oversized && req.header("Content-Length") is .Some(_) { return problem(413, "request_too_large") }
-    let header = req.header("Content-Type") ?? ""
-    let media = split_first(header, ";")
-    let json = std.text.ascii_lower_str(media.before.trim()) == "application/json"
     if req.method() != .Post || (presence && !json) { return problem(405, "method_not_allowed") }
     if !json { return problem(415, "unsupported_media_type") }
     if oversized { return problem(413, "request_too_large") }
@@ -38,10 +39,11 @@ layer App.Icebase: http.App needs { Native, std.sys.Env, std.sys.Fs, std.sys.Clo
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Post, "/", 0)?
         b.add(.Post, "/presence.php", 1)?
+        b.add(.Post, "/mcp.php", 2)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
-        ingest(req, now_seconds()).with_header("Cache-Control", "no-store")
+        handle_request(req, now_seconds()).with_header("Cache-Control", "no-store")
     }
 }
 

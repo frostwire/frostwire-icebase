@@ -1,17 +1,24 @@
 namespace icebase
 
-// Group directly from sessions so a day counts a session only once per release.
+// Settlement and reads must count the same distinct sessions per release.
+// A temporary view leaves the on-disk schema unchanged.
+fn pending_metrics() -> bool needs { Native } {
+    exec(c"CREATE TEMP VIEW pending_metrics AS
+        WITH periods(period,width) AS (VALUES ('hour',13),('day',10))
+        SELECT p.period,substr(hour,1,width) AS bucket,platform,app_version,app_build,
+            count(DISTINCT session_hash) AS sessions,
+            count(DISTINCT CASE WHEN crashed THEN session_hash END) AS crashed_sessions,
+            count(DISTINCT CASE WHEN stall_known THEN session_hash END) AS stall_known_sessions,
+            count(DISTINCT CASE WHEN stalled THEN session_hash END) AS stalled_sessions
+        FROM periods p CROSS JOIN session_hours WHERE NOT EXISTS
+            (SELECT 1 FROM rolled_up r WHERE r.period=p.period AND r.bucket=substr(hour,1,width))
+        GROUP BY 1,2,3,4,5")
+}
+
 fn close_period(period: str, cutoff: str) -> bool needs { Native } {
     run(c"INSERT OR REPLACE INTO release_metrics(period,bucket,platform,app_version,app_build,
             sessions,crashed_sessions,stall_known_sessions,stalled_sessions)
-        SELECT ?1,substr(hour,1,length(?2)),platform,app_version,app_build,
-            count(DISTINCT session_hash),
-            count(DISTINCT CASE WHEN crashed THEN session_hash END),
-            count(DISTINCT CASE WHEN stall_known THEN session_hash END),
-            count(DISTINCT CASE WHEN stalled THEN session_hash END)
-        FROM session_hours WHERE hour < ?2 AND NOT EXISTS
-            (SELECT 1 FROM rolled_up WHERE period=?1 AND bucket=substr(hour,1,length(?2)))
-        GROUP BY 2,3,4,5", [period.clone(), cutoff.clone()]) >= 0
+        SELECT * FROM pending_metrics WHERE period=?1 AND bucket<?2", [period.clone(), cutoff.clone()]) >= 0
     && run(c"INSERT OR IGNORE INTO rolled_up(period,bucket)
         SELECT DISTINCT ?1,substr(hour,1,length(?2)) FROM session_hours WHERE hour < ?2",
         [period.clone(), cutoff.clone()]) >= 0

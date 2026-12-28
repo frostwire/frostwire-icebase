@@ -5,7 +5,8 @@ fn one(s: str, words: str) -> bool {
     false
 }
 
-fn product(s: str) -> bool { one(s, "desktop android cli") }
+const PRODUCTS: str = "desktop cli android"
+fn product(s: str) -> bool { one(s, PRODUCTS) }
 
 fn fits(s: str, max: u64, chars: str) -> bool {
     if s.len() == 0 || s.len() > max { return false }

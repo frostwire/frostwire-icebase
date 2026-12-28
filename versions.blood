@@ -1,0 +1,48 @@
+namespace icebase
+
+// Treat changes between digits and letters as implicit version separators.
+fn version_parts(s: str) -> buf<str> {
+    let parts = std.buf.new<str>()
+    let part = ""
+    let numeric = false
+    for b in std.bytes.of_str(s) {
+        let digit = b >= 48 && b <= 57
+        if part != "" && (digit != numeric || !std.text.is_ascii_alnum(b)) {
+            parts.push(move part)
+            part = ""
+        }
+        if std.text.is_ascii_alnum(b) && b < 128 { part.push_byte(b) }
+        numeric = digit
+    }
+    if part != "" { parts.push(move part) }
+    parts
+}
+
+fn release_stage(part: str) -> i32 {
+    if part.starts_with("dev") { return 1 }
+    if part.starts_with("a") { return 2 }
+    if part.starts_with("b") { return 3 }
+    if part.starts_with("RC") || part.starts_with("rc") { return 4 }
+    if begins(part, DIGITS) { return 5 }
+    if part.starts_with("p") { return 6 }
+    0
+}
+
+fn newer_version(a: str, b: str) -> bool {
+    let left = version_parts(a)
+    let right = version_parts(b)
+    for i in 0..left.len() {
+        let x = left.get(i)
+        let stage = release_stage(x)
+        if i >= right.len() { return stage >= 5 }
+        let y = right.get(i)
+        let other = release_stage(y)
+        if stage != other { return stage > other }
+        if stage == 5 {
+            let m = std.num.parse_i64(x) ?? 9223372036854775807i64
+            let n = std.num.parse_i64(y) ?? 9223372036854775807i64
+            if m != n { return m > n }
+        }
+    }
+    left.len() < right.len() && release_stage(right.get(left.len())) < 5
+}

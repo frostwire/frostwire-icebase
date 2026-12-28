@@ -1,0 +1,121 @@
+namespace icebase
+
+const ENVIRONMENT: str = "os_name:OS
+os_version:OS version
+os_arch:Architecture
+process:Process
+libtorrent_version:libtorrent
+i2p_version:frostwire-i2p
+jre_version:JRE
+java_vendor:Java vendor
+jlibtorrent_version:jlibtorrent
+telluride_build:Telluride
+cpu_count:CPUs
+max_memory_mb:Max memory (MB)
+uptime_s:Uptime (s)
+warmup_done:Warm-up finished
+warmup_ms:Warm-up time (ms)
+performance_mode:Performance mode
+performance_mode_auto:Performance mode chosen automatically
+heap_used_mb:Heap used (MB)
+oom_kind:Out of memory in
+local_index_torrents:Local index torrents
+local_index_files_json_bytes:Local index file lists (bytes)
+missing_class:Missing class
+text_warmup_failure:Text warm-up failure
+gc_window_ms:GC window (ms)
+gc_count:GCs in window
+gc_time_ms:GC time in window (ms)
+edt_cpu_ms:EDT CPU in window (ms)
+process_cpu_ms:Process CPU in window (ms)
+system_cpu_pct:System CPU load (%)
+phys_free_mb:Free physical memory (MB)
+cpu_threads:Busiest threads in window
+thread_count:Threads
+thread_peak:Peak threads
+thread_stack_mb:Thread stacks reserved (MB)
+thread_groups:Largest thread groups"
+
+fn environment_value(key: str, value: std.json.Value) -> str {
+    if value.is_bool() { return if value.encode() == "true" { "yes" } else { "no" } }
+    if !one(key, "cpu_threads thread_groups") { return value.as_str() ?? value.encode() }
+    let out = ""
+    for group in elements(value).view_of() {
+        if out != "" { out.push(", ") }
+        out.push(string(group, "name"))
+        if key == "cpu_threads" { out.push(" ${number(group,"cpu_ms")} ms") }
+        else {
+            out.push(" x${number(group,"count")}")
+            if has(group, "alloc_mb") { out.push(" (${number(group,"alloc_mb")} MB allocated)") }
+        }
+    }
+    out
+}
+
+fn frame_lines(stack: std.json.Value) -> str {
+    let out = ""
+    for f in elements(stack).view_of() {
+        let cls = string(f, "class")
+        let line = number(f, "line")
+        let source = if line == -2 { "Native Method" } else if line == -1 { "Unknown Source" }
+            else { "${last_part(cls,".")}.java:$line" }
+        out.push("\n\tat $cls.${string(f,"method")}($source)")
+    }
+    out
+}
+
+fn stack_trace(r: std.json.Value) -> str {
+    let kind = string(r, "report_type")
+    let stack = field(r, "stack_frames")
+    if kind == "stall" {
+        return "Stuck: ${string(r,"operation")}\nFor: ${number(r,"stalled_ms")} ms when reported\nThread stacks are not captured by fw."
+    }
+    if string(r, "platform") == "cli" {
+        let out = "panic (${string(r,"panic_kind")}) at ${string(r,"panic_file")}:${number(r,"panic_line")}"
+        for f in elements(stack).view_of() { out.push("\n\tat ${string(f,"function")}") }
+        if stack.len() == 0 { out.push("\n\tno function names on this system") }
+        return out
+    }
+    if kind == "strictmode" {
+        let out = "StrictMode violation: ${string(r,"violation_class")}\nOccurrences: ${number(r,"violation_count")}"
+        if stack.len() == 0 { out.push("\nEDT stack not captured by this client.") }
+        out.push(frame_lines(stack))
+        return out
+    }
+    if kind != "crash" { return "Watchdog report\nMissed heartbeats: ${number(r,"missed_heartbeats")}" }
+    let out = string(r, "exception_class")
+    out.push(frame_lines(stack))
+    if has(r, "cause_class") && has(r, "cause_frames") {
+        out.push("\nCaused by: ${string(r,"cause_class")}${frame_lines(field(r,"cause_frames"))}")
+    }
+    out
+}
+
+fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str {
+    let oldest = title_report(issue)
+    let out = issue_title(oldest, false)
+    let raw = issue_title(oldest, true)
+    if raw != out { out.push("\nEvent: $raw") }
+    let status = match string(issue, "status") {
+        "closed" => "Closed"
+        "ignored" => "Ignored"
+        _ => "Open"
+    }
+    let count = number(issue, "occurrences")
+    out.push("\n#${string(issue,"id")} ($status)\n\nOccurrences: $count\n")
+    if field(issue, "builds") is .Object { keys, values } {
+        for i in 0..keys.len() { out.push("Build ${keys.get(i)}: ${values.get(i).encode()}\n") }
+    }
+    out.push("First seen: ${string(issue,"first_seen")}\nLast seen: ${string(issue,"last_seen")}\n")
+    if report.is_null() || offset == 9223372036854775807 { return out }
+    out.push("\nReport ${offset+1} of $count\n${string(report,"version")} (${string(report,"build")})\n")
+    out.push("${string(report,"platform")} / ${string(report,"type")} / ${string(report,"received")}\n")
+    let details = parse_body(std.bytes.of_str(string(report,"payload")), 7)
+    for spec in ENVIRONMENT.lines() {
+        let pair = split_first(spec, ":")
+        let v = field(details, pair.before)
+        if !v.is_null() { out.push("${pair.after}: ${environment_value(pair.before,v)}\n") }
+    }
+    out.push("\nStack trace:\n${stack_trace(details)}\n")
+    out
+}

@@ -1,0 +1,61 @@
+namespace icebase
+
+// Round once to hundredths of a percent and omit insignificant zeroes.
+// The bound also protects arithmetic on malformed imported counters.
+fn percent(part: i64, total: i64, complement: bool) -> str {
+    if total <= 0 || total > 900000000000000 || part < 0 || part > total { return "null" }
+    let numerator = if complement { total-part } else { part }
+    let scaled = (numerator*10000 + total/2)/total
+    let whole = scaled/100
+    let frac = scaled%100
+    if frac == 0 { return "$whole" }
+    if frac%10 == 0 { return "$whole.${frac/10}" }
+    if frac < 10 { return "$whole.0$frac" }
+    "$whole.$frac"
+}
+
+fn rates(point: std.json.Value) -> str {
+    let crash = percent(number(point,"c"),number(point,"r"),true)
+    let stall = percent(number(point,"s"),number(point,"k"),true)
+    "\"crash_free_percent\":$crash,\"edt_stall_free_percent\":$stall"
+}
+
+fn comparison(points: std.json.Value, totals: std.json.Value, bucket: str, latest: bool) -> str {
+    let p = field(points,bucket)
+    let n = number(p,"n")
+    let share = percent(n, number(field(totals,bucket),"n"),false)
+    let count = if latest { "\"sessions\":$n," } else { "" }
+    "{$count\"share_percent\":$share,${rates(p)}}"
+}
+
+fn metrics_output(rows: std.json.Value, platform: str, span: str) -> str {
+    let all = first_row(rows)
+    let period = string(all,"period")
+    let last = string(all,"last")
+    let previous = string(all,"previous")
+    let totals = field(all,"points")
+    let out = "{\"product\":${quoted(platform)},\"range\":${quoted(span)},\"period\":${quoted(period)},\"latest_bucket\":${quoted(last)},"
+    out.push("${rates(field(all,"window"))},\"sessions_per_$period\":{")
+    let comma = ""
+    if totals is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let bucket = keys.get(i)
+            if period == "hour" && bucket == previous { continue }
+            out.push("$comma${quoted(bucket)}:${number(values.get(i),"n")}")
+            comma = ","
+        }
+    } else { return "" }
+    out.push("},\"releases\":[")
+    comma = ""
+    for row in elements(rows).view_of() {
+        if number(row,"slot") == 0 { continue }
+        let window = field(row,"window")
+        let points = field(row,"points")
+        out.push("$comma{\"release\":${quoted(release_label(row,platform))},\"sessions\":${number(window,"n")},${rates(window)},")
+        out.push("\"latest\":${comparison(points,totals,last,true)},")
+        out.push("\"one_day_before\":${comparison(points,totals,previous,false)}}")
+        comma = ","
+    }
+    out.push("]}")
+    tool_data(out)
+}

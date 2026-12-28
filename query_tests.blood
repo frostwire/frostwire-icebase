@@ -1,0 +1,19 @@
+namespace icebase
+
+test "release version ordering handles numeric and prerelease components" {
+    assert newer_version("1.10", "1.2")
+    assert !newer_version("1.02", "1.2")
+    assert newer_version("1.0", "1.0RC3")
+    assert newer_version("1.0rc2", "1.0-beta")
+    assert newer_version("1.0pl1", "1.0")
+    assert !newer_version("1", "1.0")
+    assert newer_version("999999999999999999999999", "8")
+}
+
+test "rates round once and malformed totals cannot overflow" {
+    assert percent(1, 32, false) == "3.13"
+    assert percent(1, 32, true) == "96.88"
+    assert percent(0, 0, true) == "null"
+    assert percent(0, 9223372036854775807, true) == "null"
+    assert percent(-1, 1, false) == "null"
+}

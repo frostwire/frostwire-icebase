@@ -97,6 +97,7 @@ fn required(r: std.json.Value, names: str) -> bool {
 }
 
 fn valid_report(r: std.json.Value) -> bool {
+    if r.len() > 64 { return false }
     let kind = string(r, "report_type")
     let platform = string(r, "platform")
     let cli = platform == "cli"
