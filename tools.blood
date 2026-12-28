@@ -77,9 +77,7 @@ fn get_tool(args: std.json.Value) -> str needs { Native } {
     let offset = default_int(args, "report", 0)
     if offset < 0 { return invalid_arg("report must be 0 or greater") }
     let fp = string(found, "fingerprint")
-    let page = issue_page(IssueFilter {
-        status: "", build: "", os: "", platform: "", since: "", fingerprint: fp.clone(), limit: 1
-    })
+    let page = issue_by_id(fp)
     if page.is_null() { return "" }
     if page.len() == 0 { return invalid_arg("issue not found") }
     let reports = report_at(fp, offset)

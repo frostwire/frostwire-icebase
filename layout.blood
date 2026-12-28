@@ -1,0 +1,180 @@
+namespace icebase
+
+const HEAD: str = "<!doctype html>
+<html lang=\"en\">
+<head>
+    <meta charset=\"utf-8\">
+    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+    <meta name=\"robots\" content=\"noindex,nofollow\">
+    <title>Icebase Admin</title>
+    <link rel=\"stylesheet\" href=\"admin.css?v=9\">
+</head>
+"
+
+const BRAND: str = "FROSTWIRE / ICEBASE"
+
+fn notice(error: str) -> str {
+    if error == "" { return "" }
+    "<p class=\"notice error\">${html(error)}</p>"
+}
+
+fn csrf_field(csrf: str) -> str {
+    "<input type=\"hidden\" name=\"csrf_token\" value=\"$csrf\">"
+}
+
+fn login_page(csrf: str, denied: bool) -> http.Response {
+    let error = if denied { notice("Wrong username or password.") } else { "" }
+    let body = "$HEAD<body class=\"login-page\">
+<main class=\"login-shell\">
+    <form class=\"panel login-form\" method=\"post\" action=\"admin.php\">
+        <span class=\"eyebrow\">$BRAND</span>
+        <h1>Sign in</h1>
+        $error        <input type=\"hidden\" name=\"action\" value=\"login\">
+        ${csrf_field(csrf)}
+        <label for=\"username\">Username</label>
+        <input id=\"username\" name=\"username\" type=\"text\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" required autofocus>
+        <label for=\"password\">Password</label>
+        <input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required>
+        <label class=\"remember\"><input type=\"checkbox\" name=\"remember\" value=\"1\"> Remember me on this computer for 30 days</label>
+        <button type=\"submit\">Sign in</button>
+    </form>
+</main>
+</body>
+</html>
+"
+    page(if denied { 401u16 } else { 200u16 },move body)
+}
+
+fn product_name(platform: str) -> str {
+    match platform {
+        "cli" => "FrostWire CLI (fw)"
+        "android" => "FrostWire Android"
+        _ => "FrostWire Desktop"
+    }
+}
+
+fn tab(active: bool, url: str, label: str) -> str {
+    let cls = if active { "active" } else { "" }
+    "<a class=\"$cls\" href=\"$url\">${html(label)}</a>"
+}
+
+fn option(value: str, label: str, active: bool) -> str {
+    let state = if active { "selected" } else { "" }
+    "<option value=\"${html(value)}\" $state>${html(label)}</option>"
+}
+
+fn controls(d: Desk) -> str {
+    let f = d.filter
+    let platform = f.platform
+    let status = d.status
+    let out = "    <nav class=\"filters\" aria-label=\"Issue filters\">
+"
+    for key in std.text.split(STATUSES," ") {
+        let link = tab(status==key,filters_url(platform,key,f.build,f.os),status_label(key))
+        out.push("                    $link\n")
+    }
+    let all = tab(status=="all",filters_url(platform,"all",f.build,f.os),"All")
+    let os = if f.os == "" { "" } else { "<input type=\"hidden\" name=\"os\" value=\"${f.os}\">" }
+    out.push("                $all
+        <form class=\"build-filter\" method=\"post\" action=\"admin.php\">
+            <input type=\"hidden\" name=\"action\" value=\"select_build\">
+            <input type=\"hidden\" name=\"product\" value=\"$platform\">
+            ${csrf_field(d.csrf)}
+            <input type=\"hidden\" name=\"status\" value=\"$status\">
+            $os            <label for=\"build\">Build</label>
+            <select id=\"build\" name=\"build\" onchange=\"this.form.submit()\">
+                <option value=\"\">All builds</option>
+                ")
+    for row in elements(d.builds).view_of() {
+        let build = string(row,"build")
+        out.push(option(build,build,f.build==build))
+    }
+    let any = tab(f.os=="",filters_url(platform,status,f.build,""),"All")
+    out.push("            </select>
+        </form>
+    </nav>
+    <nav class=\"filters\" aria-label=\"Operating system filters\">
+        <span class=\"filter-label\">OS</span>
+        $any
+")
+    for key in std.text.split(SYSTEMS," ") {
+        let name = match key { "windows" => "Windows", "macos" => "macOS", _ => "Linux" }
+        let count = default_int(d.counts,key,0)
+        let link = tab(f.os==key,filters_url(platform,status,f.build,key),"$name ($count)")
+        out.push("                    $link\n")
+    }
+    out.push("            </nav>\n")
+    out
+}
+
+fn inbox(d: Desk, rows: std.json.Value) -> str {
+    let label = if d.status == "all" { "All issues" } else { status_label(d.status) }
+    let total = default_int(first_row(rows),"total",0)
+    let out = "            <div class=\"panel-heading\"><div><span class=\"eyebrow\">INBOX</span><h2>$label</h2></div><strong>$total</strong></div>
+            "
+    if rows.len()==0 { out.push("<p class=\"empty\">No issues in this view.</p>") }
+    out.push("            ")
+    for row in elements(rows).view_of() {
+        let fp = string(row,"fingerprint")
+        if !full_id(fp) { continue }
+        let selected = if fp==d.selected { "selected" } else { "" }
+        let count = number(row,"occurrences")
+        let state = if count > number(row,"viewed") { "unread" } else { "read" }
+        let oldest = title_report(row)
+        let status = html(string(row,"status"))
+        let kinds = ""
+        for kind in elements(field(row,"types")).view_of() {
+            if kinds!="" { kinds.push(",") }
+            kinds.push(html(kind.as_str() ?? ""))
+        }
+        let platforms = html(string(row,"platforms"))
+        let builds = html(string(row,"affected"))
+        out.push("                <a class=\"issue-row $selected\" href=\"${d.url}&issue=$fp\">
+                    <span class=\"status-dot $status $state\"></span>
+                    <span class=\"issue-summary\" title=\"${html(issue_title(oldest,true))}\"><strong>${html(issue_title(oldest,false))}</strong><small>$kinds / $platforms / $builds</small></span>
+                    <span class=\"count\">$count</span>
+                </a>
+            ")
+    }
+    let f = d.filter
+    let base = filters_url(f.platform,d.status,f.build,f.os)
+    let n = f.offset/PAGE_SIZE+1
+    if n>1 { out.push("<a href=\"$base&page=${n-1}\">Previous page</a>") }
+    if f.offset+PAGE_SIZE < total { out.push("<a href=\"$base&page=${n+1}\">Next page</a>") }
+    out
+}
+
+fn desk_html(d: Desk, rows: std.json.Value, short: i64, long: i64, error: str, charts: str, detail: str) -> str {
+    let out = "$HEAD<body>
+<header class=\"topbar\">
+    <div><span class=\"eyebrow\">$BRAND</span><h1>Diagnostics desk</h1></div>
+    <div class=\"live-presence\"><span><strong>$short</strong> active / 5 min</span><span><strong>$long</strong> active / 30 min</span></div>
+    <div class=\"topbar-actions\"><span class=\"privacy-note\">Anonymous reports only</span><form class=\"signout-form\" method=\"post\" action=\"admin.php\"><input type=\"hidden\" name=\"action\" value=\"logout\">${csrf_field(d.csrf)}<button type=\"submit\">Sign out</button></form></div>
+</header>
+<main class=\"shell\">
+        ${notice(error)}    <nav class=\"filters product-tabs\" aria-label=\"Product\">
+"
+    for key in std.text.split(PRODUCTS," ") {
+        if key=="android" && !d.android { continue }
+        let link = tab(key==d.filter.platform,"admin.php?product=$key",product_name(key))
+        out.push("                    $link\n")
+    }
+    out.push("            </nav>
+    $charts${controls(d)}    <div class=\"workspace\">
+        <section class=\"panel issue-list\">
+${inbox(d,rows)}        </section>
+        <section class=\"panel detail\">
+            ")
+    if detail == "" {
+        out.push("                <div class=\"empty detail-empty\"><span class=\"mark\">+</span><h2>Select an issue</h2><p>Review a grouped report without exposing client identity.</p></div>
+            ")
+    } else { out.push(detail) }
+    out.push("        </section>
+    </div>
+</main>
+<script src=\"admin.js?v=3\" defer></script>
+</body>
+</html>
+")
+    out
+}

@@ -1,0 +1,120 @@
+namespace icebase
+
+fn html(s: str) -> str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+        .replace("\"","&quot;").replace("'","&#039;")
+}
+
+fn page(status: u16, move body: str) -> http.Response {
+    http.Response.text(status, move body).with_content_type("text/html; charset=UTF-8")
+}
+
+fn unavailable() -> http.Response {
+    http.Response.text(503, "Storage unavailable").with_content_type("text/plain; charset=UTF-8")
+}
+
+fn redirect(code: u16, url: str) -> http.Response {
+    http.Response.empty(code).with_header("Location",url)
+}
+
+// Only the two fixed build and deletion handlers can run inline.
+fn protected_page(move response: http.Response) -> http.Response {
+    response.with_header("X-Frame-Options","DENY")
+        .with_header("X-Content-Type-Options","nosniff")
+        .with_header("Referrer-Policy","no-referrer")
+        .with_header("Permissions-Policy","camera=(), microphone=(), geolocation=()")
+        .with_header("Content-Security-Policy","default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; script-src 'self'; script-src-attr 'unsafe-hashes' 'sha256-osjxnKEPL/pQJbFk1dKsF7PYFmTyMWGmVSiL9inhxJY=' 'sha256-bGib/yvjJjfGXAgpFNdwKGc5J233ggrnKaA1mOsc4tc='")
+}
+
+fn cookie(name: str, value: str, now: i64, age: i64, secure: bool) -> str {
+    let out = "$name=$value; Path=/; HttpOnly; SameSite=Strict"
+    if secure { out.push("; Secure") }
+    if age >= 0 {
+        let end = if age == 0 { 1i64 } else { now+age }
+        out.push("; Max-Age=$age")
+        if end <= 9223372036 {
+            let date = http.format_date(std.time.Timestamp { ns: end*1000000000 })
+            out.push("; Expires=$date")
+        }
+    }
+    out
+}
+
+fn decode_form(raw: str) -> Option<str> {
+    let bytes = std.enc.percent_decode_form_bytes(std.bytes.of_str(raw)) ?? return .None
+    .Some(std.text.from_utf8(bytes) ?? return .None)
+}
+
+// Reject duplicate fields and malformed encodings before dispatch. Cookies can
+// come from any site of the same domain: skip what we cannot use, keep the first.
+fn parameters(raw: str, cookies: bool) -> std.json.Value {
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    if raw.len() > 8192 { return .Null }
+    let sep = if cookies { ";" } else { "&" }
+    for entry in std.text.split(raw,sep) {
+        if entry == "" { continue }
+        if keys.len() >= 64 {
+            if cookies { break }
+            return .Null
+        }
+        let pair = split_first(entry,"=")
+        let key = if cookies { pair.before.trim().clone() } else { decode_form(pair.before) ?? return .Null }
+        let value = if cookies { pair.after.clone() } else { decode_form(pair.after) ?? return .Null }
+        let usable = key.len() <= 128 && value.len() <= 1024
+        for old in keys.view_of() { if key == old { usable = false } }
+        if !usable {
+            if cookies { continue }
+            return .Null
+        }
+        keys.push(move key)
+        values.push(.Str { value: move value })
+    }
+    .Object { keys: move keys, values: move values }
+}
+
+struct Visit {
+    params: std.json.Value, form: std.json.Value, cookies: std.json.Value,
+    secure: bool, post: bool, now: i64
+}
+
+fn same_site(req: http.Request) -> bool {
+    if req.header("Sec-Fetch-Site") is .Some(site) { return one(site,"none same-origin") }
+    let host = req.header("Host") ?? ""
+    for name in ["Origin","Referer"] {
+        if req.header(name) is .Some(url) {
+            if host=="" { return false }
+            let source = split_first(url,"://")
+            if !one(source.before,"http https") || split_first(source.after,"/").before != host { return false }
+        }
+    }
+    true
+}
+
+// Browsers send no strict cookies when a link on another site is followed, so
+// the page would ask for sign-in and replace the session. Load it again from
+// here instead. The mark ends the loop in browsers that count this as foreign.
+fn reopen(query: [u8]) -> http.Response {
+    if query.len > 8192 { return http.Response.empty(413) }
+    let args = html(std.text.from_utf8_slice(query) ?? return http.Response.empty(400))
+    let sep = if args == "" { "" } else { "&amp;" }
+    let url = "admin.php?$args${sep}via=link"
+    page(200,"<!doctype html><title>Icebase Admin</title><meta http-equiv=\"refresh\" content=\"0; url=$url\"><a href=\"$url\">Open Icebase</a>")
+}
+
+fn admin(req: http.Request, now: i64, media: str) -> http.Response needs { Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let post = req.method() == .Post
+    if !post && req.method() != .Get { return http.Response.empty(405) }
+    if !same_site(req) {
+        if post { return http.Response.empty(403) }
+        if !(std.text.from_utf8_slice(req.query()) ?? "").contains("via=link") { return reopen(req.query()) }
+    }
+    if post && media != "application/x-www-form-urlencoded" { return http.Response.empty(415) }
+    if req.query().len > 8192 || req.body_bytes().len > 8192 { return http.Response.empty(413) }
+    let params = parameters(std.text.from_utf8_slice(req.query()) ?? return http.Response.empty(400),false)
+    let form = parameters(std.text.from_utf8_slice(req.body_bytes()) ?? return http.Response.empty(400),false)
+    let cookies = parameters(req.header("Cookie") ?? "",true)
+    if params.is_null() || form.is_null() || cookies.is_null() { return http.Response.empty(400) }
+    let secure = req.header("X-Forwarded-Proto") == .Some("https") || std.sys.Env.var("ICEBASE_SECURE_COOKIES") == .Some("1")
+    authenticate(Visit { params, form, cookies, secure, post, now })
+}

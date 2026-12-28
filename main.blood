@@ -10,12 +10,18 @@ fn problem(status: u16, code: str) -> http.Response {
     http.Response.json(status, Problem { error: code.clone() })
 }
 
-fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, std.sys.Env } {
+fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, std.sys.Random, std.sys.Env, std.sys.Clock } {
     let path = std.text.from_utf8_slice(req.path()) ?? ""
     let header = req.header("Content-Type") ?? ""
-    let media = split_first(header, ";")
-    let json = std.text.ascii_lower_str(media.before.trim()) == "application/json"
+    let media = std.text.ascii_lower_str(split_first(header, ";").before.trim())
+    let json = media == "application/json"
     if path == "/mcp.php" { return mcp(req, now, json) }
+    if path == "/admin.php" { return protected_page(admin(req,now,media)) }
+    if path == "/admin.css" || path == "/admin.js" {
+        if req.method() != .Get && req.method() != .Head { return http.Response.empty(405) }
+        if path == "/admin.css" { return protected_page(http.Response.text(200,STYLE.clone()).with_content_type("text/css")) }
+        return protected_page(http.Response.text(200,SCRIPT.clone()).with_content_type("text/javascript"))
+    }
     let presence = path == "/presence.php"
     if !presence && path != "/" { return http.Response.empty(404) }
     let raw = req.body_bytes()
@@ -35,11 +41,15 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Native, 
     problem(503, "temporarily_unavailable")
 }
 
-layer App.Icebase: http.App needs { Native, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+layer App.Icebase: http.App needs { Native, std.sys.Random, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Post, "/", 0)?
         b.add(.Post, "/presence.php", 1)?
         b.add(.Post, "/mcp.php", 2)?
+        b.add(.Get, "/admin.php", 3)?
+        b.add(.Post, "/admin.php", 4)?
+        b.add(.Get, "/admin.css", 5)?
+        b.add(.Get, "/admin.js", 6)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {

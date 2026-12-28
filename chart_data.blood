@@ -1,0 +1,94 @@
+namespace icebase
+
+struct Axis {
+    period: str, last: str, before: str, buckets: buf<str>, totals: std.json.Value,
+    window: std.json.Value, rows: buf<std.json.Value>, platform: str
+}
+
+fn chart_axis(metrics: std.json.Value, platform: str) -> Axis {
+    let all = first_row(metrics)
+    let period = string(all,"period")
+    let before = string(all,"previous")
+    let totals = field(all,"points")
+    let buckets = std.buf.new<str>()
+    if totals is .Object { keys, .. } {
+        for key in keys.view_of() {
+            if comparison_only(period,key,before) { continue }
+            buckets.push(key.clone())
+        }
+    }
+    let rows = std.buf.new<std.json.Value>()
+    for row in elements(metrics).view_of() {
+        if number(row,"slot")>0 && number(field(row,"window"),"n")>0 { rows.push(row.clone()) }
+    }
+    Axis { period, last: string(all,"last"), before, buckets, totals, window: field(all,"window"), rows, platform: platform.clone() }
+}
+
+fn bucket_label(bucket: str, short: bool) -> str {
+    if !fits(bucket,13,"$DIGITS-T") || bucket.len()<10 { return "" }
+    let date = std.time.parse_date(bucket[0..10]) ?? return ""
+    let day = std.num.parse_i64(bucket[8..10]) ?? 0i64
+    let label = "${std.time.month_short(date.month)} $day"
+    if bucket.len()!=13 { return label }
+    let hour = "${bucket[11..13]}:00"
+    if short { hour } else { "$label, $hour UTC" }
+}
+
+fn grouped_count(n: i64) -> str {
+    let s = "$n"
+    let out = ""
+    for i in 0..s.len() {
+        if i>0 && (s.len()-i)%3==0 { out.push(",") }
+        out.push_byte(s.byte(i))
+    }
+    out
+}
+
+fn display_percent(r: Rate, share: bool) -> str {
+    if r.total==0 { return "–" }
+    if share {
+        let n = scaled_percent(r,true)
+        return "${n/10}.${n%10}%"
+    }
+    let n = scaled_percent(r,false)
+    "${n/100}.${(n/10)%10}${n%10}%"
+}
+
+fn fraction(r: Rate) -> f64 {
+    if r.total==0 { return 0.0 }
+    r.part.to_f64()/r.total.to_f64()
+}
+
+fn series_class(row: std.json.Value) -> str {
+    let slot = number(row,"slot")
+    if slot==9 { "series-other" } else { "series-$slot" }
+}
+
+fn point_rate(axis: Axis, points: std.json.Value, key: str, kind: str) -> Rate {
+    metric(field(points,key),kind,number(field(axis.totals,key),"n"))
+}
+
+fn chart_json(axis: Axis, rows: buf<std.json.Value>, kind: str) -> str {
+    let out = "{\"labels\":["
+    let comma = ""
+    for key in axis.buckets.view_of() {
+        out.push("$comma${quoted(bucket_label(key,false))}")
+        comma = ","
+    }
+    out.push("],\"series\":[")
+    comma = ""
+    for row in rows.view_of() {
+        let label = quoted(release_label(row,axis.platform))
+        let points = field(row,"points")
+        out.push("$comma{\"label\":$label,\"values\":[")
+        comma = ""
+        for key in axis.buckets.view_of() {
+            out.push("$comma${decimal_percent(point_rate(axis,points,key,kind))}")
+            comma = ","
+        }
+        out.push("]}")
+        comma = ","
+    }
+    out.push("]}")
+    html(out)
+}

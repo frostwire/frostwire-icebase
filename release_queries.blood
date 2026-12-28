@@ -52,6 +52,11 @@ fn release_series(platform: str, span: str, top: i64, now: i64) -> std.json.Valu
         [period, platform.clone(), last, first, history, "$top", "$now", "$step", "$count", yesterday])
 }
 
+// The comparison hour is outside the visible 24-hour axis.
+fn comparison_only(period: str, bucket: str, previous: str) -> bool {
+    period == "hour" && bucket == previous
+}
+
 fn release_label(row: std.json.Value, platform: str) -> str {
     if number(row,"slot") == 9 { return "All other versions" }
     let version = ""

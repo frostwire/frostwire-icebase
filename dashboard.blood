@@ -1,0 +1,136 @@
+namespace icebase
+
+const PAGE_SIZE: i64 = 100
+
+fn choice(args: std.json.Value, key: str, words: str, fallback: str) -> str {
+    let value = string(args,key)
+    if one(value,words) { value } else { fallback.clone() }
+}
+
+fn selected_status(args: std.json.Value) -> str { choice(args,"status","$STATUSES all","open") }
+
+fn build_cookie(platform: str) -> str {
+    if platform == "desktop" { "icebase_admin_build" } else { "icebase_admin_build_$platform" }
+}
+
+fn listed(build: str, builds: std.json.Value) -> bool {
+    if !release_token(build) { return false }
+    for row in elements(builds).view_of() {
+        if string(row,"build") == build { return true }
+    }
+    false
+}
+
+// All query components are allowlisted ASCII tokens, decimal numbers or hex.
+fn product_param(platform: str) -> str {
+    if platform == "desktop" { "" } else { "product=$platform&" }
+}
+
+fn filters_url(platform: str, status: str, build: str, os: str) -> str {
+    let tail = if os == "" { "" } else { "&os=$os" }
+    "admin.php?${product_param(platform)}status=$status&build=$build$tail"
+}
+
+fn after_change(platform: str, params: std.json.Value) -> str {
+    let query = if platform == "desktop" { "" } else { "product=$platform" }
+    for k in ["status","build","os"] {
+        if !has(params,k) { continue }
+        let value = string(params,k)
+        if value != "" && !release_token(value) { continue }
+        if query != "" { query.push("&") }
+        query.push("$k=$value")
+    }
+    "admin.php?$query"
+}
+
+fn full_id(fp: str) -> bool { fp.len() == 64 && prefix_ok(fp) }
+
+fn change_issue(form: std.json.Value, valid: bool) -> str needs { Native } {
+    let action = field(form,"action").as_str() ?? "status"
+    let fp = string(form,"fingerprint")
+    let status = string(form,"status")
+    if valid && full_id(fp) {
+        if action == "delete" {
+            if delete_closed(fp) { return "" }
+            return "Only closed issues can be deleted."
+        }
+        if action == "status" && one(status,STATUSES) {
+            if set_status(fp,status) { return "" }
+            return "The requested issue was not found."
+        }
+    }
+    "The requested change could not be applied."
+}
+
+fn index_param(args: std.json.Value, key: str) -> i64 {
+    let text = string(args,key)
+    if !fits(text,1024,DIGITS) { return 0 }
+    std.num.parse_i64(text) ?? 9223372036854775807i64
+}
+
+struct Desk {
+    csrf: str, filter: IssueFilter, status: str, builds: std.json.Value,
+    counts: std.json.Value, android: bool, url: str, selected: str
+}
+
+fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Native, std.sys.Env } {
+    if !database(REPORTS) { return unavailable() }
+    let args = v.params
+    let form = v.form
+    let platform = if v.post && has(form,"product") { choice(form,"product",PRODUCTS,"desktop") }
+        else { choice(args,"product",PRODUCTS,"desktop") }
+    let builds = build_list(platform)
+    if builds.is_null() { return unavailable() }
+    let name = build_cookie(platform)
+    let error = ""
+    if v.post && string(form,"action") == "select_build" {
+        let build = string(form,"build")
+        if valid && has(form,"build") && (build == "" || listed(build,builds)) {
+            let url = filters_url(platform,selected_status(form),build,choice(form,"os",SYSTEMS,""))
+            let age = if build == "" { 0i64 } else { 31536000i64 }
+            return redirect(303,url).with_header("Set-Cookie",cookie(name,build,v.now,age,v.secure))
+        }
+        error = "The build filter could not be saved."
+    } else if v.post {
+        error = change_issue(form,valid)
+        if error == "" { return redirect(302,after_change(platform,args)) }
+    }
+    let build = string(v.cookies,name)
+    if has(args,"build") || has(args,"build[]") { build = string(args,"build") }
+    if !listed(build,builds) { build = "" }
+    let status = selected_status(args)
+    let os = choice(args,"os",SYSTEMS,"")
+    let num = index_param(args,"page")
+    let offset = if num > 1 && num <= 100000000 { (num-1)*PAGE_SIZE } else { 0i64 }
+    let f = IssueFilter { status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
+        os: os.clone(), platform: platform.clone(), fingerprint: "", since: "", limit: PAGE_SIZE, offset }
+    let url = filters_url(platform,status,build,os)
+    if offset > 0 { url.push("&page=$num") }
+    let selected = string(args,"issue")
+    let detail = ""
+    if full_id(selected) {
+        let result = issue_by_id(selected)
+        if result.is_null() { return unavailable() }
+        let issue = first_row(result)
+        let count = number(issue,"occurrences")
+        if count > 0 {
+            let pos = index_param(args,"report")
+            if pos >= count { pos = count-1 }
+            let reports = report_at(selected,pos)
+            if reports.is_null() { return unavailable() }
+            detail = issue_detail(issue,first_row(reports),pos,"$url&issue=$selected",csrf)
+            if (!v.post || valid) && !mark_viewed(selected,count) { return unavailable() }
+        }
+    }
+    if detail == "" { selected = "" }
+    let rows = issue_page(f)
+    let counts = os_counts(f)
+    if rows.is_null() || counts.is_null() { return unavailable() }
+    let android = platform=="android" || run(c"SELECT EXISTS(SELECT 1 FROM reports WHERE platform=?1)",["android"])==1
+    let desk = Desk { csrf: csrf.clone(), filter: f, status, builds, counts, android, url, selected }
+    let (short,long) = live_counts(platform,v.now)
+    let span = choice(args,"metrics",RANGES,"24h")
+    let metrics = release_series(platform,span,3,v.now)
+    let charts = if detail == "" && !metrics.is_null() { release_html(metrics,platform,span) } else { "" }
+    page(200,desk_html(desk,rows,short,long,error,charts,detail))
+}

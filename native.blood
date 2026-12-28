@@ -12,6 +12,7 @@ extern service Native {
     fn equal(a: [u8], b: [u8]) -> i32 = "icebase_equal"
     fn next(count: i32) -> i64 = "icebase_next"
     fn copy(mut out: [u8]) -> i32 = "icebase_copy"
+    fn verifier(hash: std.ffi.CStr) -> i32 = "icebase_verifier"
     fn password(plain: std.ffi.CStr, hash: std.ffi.CStr) -> i32 = "icebase_password"
 }
 
@@ -69,4 +70,11 @@ fn finish(ok: bool) -> bool needs { Native } {
     if ok && exec(c"COMMIT") { return true }
     if !exec(c"ROLLBACK") { Native.discard() }
     false
+}
+
+fn password_matches(plain: str, hash: str) -> bool needs { Native } {
+    if plain.len() > 1024 || hash.len() != 60 { return false }
+    provide { std.mem.Arena } {
+        Native.password(std.ffi.CStr.from_str(plain) ?? c"", std.ffi.CStr.from_str(hash) ?? c"") == 1
+    }
 }

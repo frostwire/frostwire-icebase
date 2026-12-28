@@ -1,0 +1,104 @@
+namespace icebase
+
+const REMEMBER: str = "icebase_admin_remember"
+const LIFETIME: i64 = 2592000
+
+fn same(a: str, b: str) -> bool needs { Native } {
+    Native.equal(std.bytes.of_str(a),std.bytes.of_str(b)) == 1
+}
+
+fn signature(expiry: i64, verifier: str) -> str needs { Native } {
+    hash_hex("icebase-admin-remember|$expiry",std.bytes.of_str(verifier))
+}
+
+fn remembered(token: str, now: i64, verifier: str) -> bool needs { Native } {
+    if verifier == "" || token.len() > 77 { return false }
+    let pair = split_first(token,".")
+    let end = std.num.parse_i64(pair.before) ?? 0i64
+    end > now && end <= now+LIFETIME && pair.before == "$end" && same(pair.after,signature(end,verifier))
+}
+
+// Separate random halves let login rotate the ID while keeping the CSRF
+// field stable. The lookup digest alone cannot authenticate a request.
+struct Session { id: str, csrf: str, signed: bool, fresh: bool }
+
+fn locator(id: str) -> str needs { Native } {
+    if id.len()!=128 { return "" }
+    hash_hex(id[0..64],b"")
+}
+
+fn rotate(old: str, now: i64, signed: bool) -> Session needs { Native, std.sys.Random } {
+    let bytes = std.sys.Random.bytes(64) ?? Vec.new<u8>()
+    let random = std.text.to_hex(bytes)
+    let failed = Session { id: "", csrf: "", signed: false, fresh: false }
+    if random.len() != 128 { return failed }
+    let seed = if signed && old.len() == 128 { old[64..128].clone() } else { random[64..128].clone() }
+    let id = "${random[0..64]}$seed"
+    let expiry = now + (if signed { 86400i64 } else { 1800i64 })
+    if !exec(c"BEGIN") { return failed }
+    let ok = run(c"DELETE FROM sessions WHERE locator=?1 OR expiry<=?2",[locator(old),"$now"]) >= 0
+        && exec(c"DELETE FROM sessions WHERE locator IN (SELECT locator FROM sessions ORDER BY signed DESC,expiry DESC LIMIT -1 OFFSET 511)")
+        && run(c"INSERT INTO sessions VALUES(?1,?2,?3,?4)",[locator(id),hash_hex(id,b""),if signed { "1" } else { "0" },"$expiry"]) == 1
+    if !finish(ok) { return failed }
+    Session { id, csrf: hash_hex(seed,b""), signed, fresh: true }
+}
+
+fn current(v: Visit) -> Session needs { Native, std.sys.Random } {
+    let id = string(v.cookies,"PHPSESSID")
+    if id.len() == 128 && fits(id,128,"0123456789abcdef") {
+        let digest = hash_hex(id,b"")
+        let row = first_row(query(c"SELECT json_object('id',id,'signed',signed) FROM sessions WHERE locator=?1 AND expiry>?2",
+            [locator(id),"${v.now}"]))
+        if same(digest,string(row,"id")) {
+            return Session { id: id.clone(), csrf: hash_hex(id[64..128],b""), signed: number(row,"signed")==1, fresh: false }
+        }
+    }
+    rotate("",v.now,false)
+}
+
+// One account, no client identifiers. Allow a short burst, then at most
+// five checks per four seconds across all sessions, without blocking HTTP.
+fn permit_login() -> bool needs { Native, std.sys.Clock } {
+    let ms = (std.sys.Clock.now()/1000000).to_i64()
+    run(c"DELETE FROM attempts WHERE at<=?1",["${ms-4000}"]) >= 0
+        && run(c"INSERT INTO attempts SELECT ?1 WHERE (SELECT count(*) FROM attempts)<5",["$ms"]) == 1
+}
+
+fn authenticate(v: Visit) -> http.Response needs { Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    if !database(LIVE) { return unavailable() }
+    let s = current(v)
+    if s.id == "" { return unavailable() }
+    let action = string(v.form,"action")
+    let valid = v.post && !s.fresh && same(s.csrf,string(v.form,"csrf_token"))
+    let extra = ""
+    let bounce = false
+    let denied = false
+    if action == "logout" && valid {
+        s = rotate(s.id,v.now,false)
+        extra = cookie(REMEMBER,"",v.now,0,v.secure)
+        bounce = true
+    } else if !s.signed {
+        let verifier = admin_verifier()
+        let token = string(v.cookies,REMEMBER)
+        if remembered(token,v.now,verifier) {
+            s = rotate(s.id,v.now,true)
+        } else if v.post && action == "login" {
+            if valid && permit_login() && string(v.form,"username") == "admin"
+                && password_matches(string(v.form,"password"),verifier) {
+                s = rotate(s.id,v.now,true)
+                if string(v.form,"remember") == "1" {
+                    let end = v.now+LIFETIME
+                    extra = cookie(REMEMBER,"$end.${signature(end,verifier)}",v.now,LIFETIME,v.secure)
+                }
+                bounce = true
+            } else { denied = true }
+        } else if token != "" { extra = cookie(REMEMBER,"",v.now,0,v.secure) }
+    }
+    if s.id == "" { return unavailable() }
+    let response = if bounce || (s.signed && v.post && action=="login") { redirect(303,"admin.php") }
+        else if s.signed { dashboard(v,s.csrf,valid && !s.fresh) }
+        else { login_page(s.csrf,denied) }
+    if s.fresh { response = response.with_added_header("Set-Cookie",cookie("PHPSESSID",s.id,v.now,-1,v.secure)) }
+    if extra != "" { response = response.with_added_header("Set-Cookie",extra) }
+    response
+}

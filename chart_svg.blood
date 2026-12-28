@@ -1,0 +1,85 @@
+namespace icebase
+
+fn bounds(axis: Axis, rows: buf<std.json.Value>, kind: str) -> (f64,f64) {
+    let low = 1.0
+    let high = 0.0
+    for row in rows.view_of() {
+        let points = field(row,"points")
+        for key in axis.buckets.view_of() {
+            let value = point_rate(axis,points,key,kind)
+            if value.total==0 { continue }
+            let v = fraction(value)
+            if v<low { low=v }
+            if v>high { high=v }
+        }
+    }
+    if kind=="share" {
+        let step = if high>0.2 { 0.2 } else { 0.04 }
+        let max = std.f64.ceil(high/step-0.000000001)*step
+        return (0.0,if max<=0.0 || max>1.0 { 1.0 } else { max })
+    }
+    for floor in [0.96f64,0.92,0.8,0.6,0.2] {
+        if low>floor { return (floor,1.0) }
+    }
+    (0.0,1.0)
+}
+
+fn coord(x: f64) -> str { std.text.fmt_f64_fixed_ties_even(x,1) }
+
+fn chart_x(index: u64, count: u64) -> str {
+    if count<=1 { return "44.0" }
+    coord(44.0+index.to_f64()*466.0/(count-1).to_f64())
+}
+
+fn grid(axis: Axis, low: f64, high: f64) -> str {
+    let out = ""
+    for tick in 0..5 {
+        let y = 184.0-43.5*tick.to_f64()
+        let value = (low+(high-low)*tick.to_f64()/4.0)*100.0
+        let digits = if std.f64.round(value*10.0).to_i64()%10==0 { 0u64 } else { 1u64 }
+        let label = std.text.fmt_f64_fixed(value,digits)
+        out.push("<line class=\"grid\" x1=\"44\" x2=\"510\" y1=\"${coord(y)}\" y2=\"${coord(y)}\"/><text class=\"axis\" x=\"38\" y=\"${coord(y+4.0)}\" text-anchor=\"end\">$label%</text>")
+    }
+    let n = axis.buckets.len()
+    let step = if axis.period=="hour" { 6u64 } else { (n+5)/6 }
+    let i = n
+    while i>0 {
+        let label = bucket_label(axis.buckets.get(i-1),true)
+        out.push("<text class=\"axis\" x=\"${chart_x(i-1,n)}\" y=\"202\" text-anchor=\"middle\">$label</text>")
+        if i<=step { break }
+        i-=step
+    }
+    out
+}
+
+fn chart_svg(axis: Axis, rows: buf<std.json.Value>, kind: str, title: str) -> str {
+    let id = if kind=="share" { "release-share" } else { "release-$kind-free" }
+    let (low,high) = bounds(axis,rows,kind)
+    let out = "<svg class=\"release-chart-svg\" viewBox=\"0 0 520 210\" role=\"img\" aria-labelledby=\"$id-title\"><title id=\"$id-title\">${html(title)} per release</title>${grid(axis,low,high)}"
+    for row in rows.view_of() {
+        let points = field(row,"points")
+        let path = ""
+        let op = "M"
+        let x = ""
+        let y = ""
+        let n = axis.buckets.len()
+        for i in 0..n {
+            let value = point_rate(axis,points,axis.buckets.get(i),kind)
+            if value.total==0 {
+                op = "M"
+                continue
+            }
+            x = chart_x(i,n)
+            y = coord(184.0-(fraction(value)-low)/(high-low)*174.0)
+            if path!="" { path.push(" ") }
+            path.push("$op$x $y")
+            op = "L"
+        }
+        if path!="" {
+            let cls = series_class(row)
+            out.push("<path class=\"series $cls\" d=\"$path\"/><circle class=\"series $cls end\" cx=\"$x\" cy=\"$y\" r=\"4\"/>")
+        }
+    }
+    out.push("<line class=\"crosshair\" x1=\"0\" x2=\"0\" y1=\"10\" y2=\"184\" hidden/><rect class=\"hit-area\" x=\"36\" y=\"10\" width=\"482\" height=\"174\"/></svg>")
+    out
+}

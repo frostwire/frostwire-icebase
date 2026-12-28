@@ -1,9 +1,8 @@
 # Icebase compatibility inventory
 
-For Blood, `make gates` runs the 29 ingestion and MCP cases listed in
+For Blood, `make gates` runs all 41 cases, listed in
 [the Makefile](../Makefile) plus separate unit and supplemental tests.
-The unfiltered command below includes the dashboard and mixed cases still
-pending. [Implementation notes](INGESTION.md) describe the current limits.
+[Implementation notes](INGESTION.md) describe the current limits.
 
 Run from the checkout with Python 3.9 or later on a POSIX system.
 

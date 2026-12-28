@@ -1,11 +1,37 @@
 namespace icebase
 
-// Round once to hundredths of a percent and omit insignificant zeroes.
-// The bound also protects arithmetic on malformed imported counters.
-fn percent(part: i64, total: i64, complement: bool) -> str {
-    if total <= 0 || total > 900000000000000 || part < 0 || part > total { return "null" }
+@derive(Copy)
+struct Rate { part: i64, total: i64 }
+
+// Leave room for scaling and rounding malformed imported counters.
+fn ratio(part: i64, total: i64, complement: bool) -> Rate {
+    if total <= 0 || total > 900000000000000 || part < 0 || part > total { return Rate { part: 0, total: 0 } }
     let numerator = if complement { total-part } else { part }
-    let scaled = (numerator*10000 + total/2)/total
+    Rate { part: numerator, total }
+}
+
+fn metric(point: std.json.Value, kind: str, sessions: i64) -> Rate {
+    match kind {
+        "crash" => ratio(number(point,"c"),number(point,"r"),true)
+        "stall" => ratio(number(point,"s"),number(point,"k"),true)
+        _ => ratio(number(point,"n"),sessions,false)
+    }
+}
+
+fn percent(part: i64, total: i64, complement: bool) -> str {
+    decimal_percent(ratio(part,total,complement))
+}
+
+fn scaled_percent(r: Rate, tenths: bool) -> i64 {
+    if r.total==0 { return 0 }
+    let factor = if tenths { 1000i64 } else { 10000i64 }
+    (r.part*factor + r.total/2)/r.total
+}
+
+// Round once, omitting insignificant zeroes in JSON.
+fn decimal_percent(r: Rate) -> str {
+    if r.total == 0 { return "null" }
+    let scaled = scaled_percent(r,false)
     let whole = scaled/100
     let frac = scaled%100
     if frac == 0 { return "$whole" }
@@ -15,15 +41,15 @@ fn percent(part: i64, total: i64, complement: bool) -> str {
 }
 
 fn rates(point: std.json.Value) -> str {
-    let crash = percent(number(point,"c"),number(point,"r"),true)
-    let stall = percent(number(point,"s"),number(point,"k"),true)
+    let crash = decimal_percent(metric(point,"crash",0))
+    let stall = decimal_percent(metric(point,"stall",0))
     "\"crash_free_percent\":$crash,\"edt_stall_free_percent\":$stall"
 }
 
 fn comparison(points: std.json.Value, totals: std.json.Value, bucket: str, latest: bool) -> str {
     let p = field(points,bucket)
     let n = number(p,"n")
-    let share = percent(n, number(field(totals,bucket),"n"),false)
+    let share = decimal_percent(metric(p,"share",number(field(totals,bucket),"n")))
     let count = if latest { "\"sessions\":$n," } else { "" }
     "{$count\"share_percent\":$share,${rates(p)}}"
 }
@@ -40,7 +66,7 @@ fn metrics_output(rows: std.json.Value, platform: str, span: str) -> str {
     if totals is .Object { keys, values } {
         for i in 0..keys.len() {
             let bucket = keys.get(i)
-            if period == "hour" && bucket == previous { continue }
+            if comparison_only(period,bucket,previous) { continue }
             out.push("$comma${quoted(bucket)}:${number(values.get(i),"n")}")
             comma = ","
         }

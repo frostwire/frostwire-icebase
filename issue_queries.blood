@@ -1,7 +1,7 @@
 namespace icebase
 
 struct IssueFilter {
-    status: str, build: str, os: str, platform: str, since: str, fingerprint: str, limit: i64
+    status: str, build: str, os: str, platform: str, since: str, fingerprint: str, limit: i64, offset: i64 = 0
 }
 
 fn first_row(rows: std.json.Value) -> std.json.Value {
@@ -34,10 +34,11 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Native } {
             EXISTS(SELECT 1 FROM reports WHERE issue_fingerprint=i.fingerprint)
         ELSE fingerprint IN (SELECT issue_fingerprint FROM reports
             WHERE (?2='' OR app_build=?2) AND (?3='' OR os_family=?3) AND (?4='' OR platform=?4)) END
-        ORDER BY last_seen_at DESC,fingerprint LIMIT ?7)
+        ORDER BY last_seen_at DESC,fingerprint LIMIT ?7 OFFSET ?8)
         SELECT json_object('total',total,'fingerprint',fingerprint,'id',substr(fingerprint,1,12),
             'status',status,'occurrences',occurrence_count,'viewed',viewed_count,
             'first_seen',first_seen_at,'last_seen',last_seen_at,
+            'affected',group_concat(DISTINCT app_build),
             'platforms',group_concat(DISTINCT platform),'os',json_group_array(DISTINCT os_family),
             'types',json_group_array(DISTINCT report_type),
             'builds',json((SELECT json_group_object(app_build,n) FROM (
@@ -47,7 +48,7 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Native } {
         FROM page JOIN reports ON issue_fingerprint=fingerprint
         GROUP BY fingerprint ORDER BY last_seen_at DESC,fingerprint",
         [f.status.clone(), f.build.clone(), f.os.clone(), f.platform.clone(), f.since.clone(),
-         f.fingerprint.clone(), "${f.limit}"])
+         f.fingerprint.clone(), "${f.limit}", "${f.offset}"])
 }
 
 fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
@@ -71,4 +72,34 @@ fn resolve(prefix: str) -> std.json.Value needs { Native } {
 fn set_status(fp: str, status: str) -> bool needs { Native } {
     one(status, STATUSES) && run(c"UPDATE issues SET status=?1 WHERE fingerprint=?2",
         [status.clone(), fp.clone()]) == 1
+}
+
+fn issue_by_id(fp: str) -> std.json.Value needs { Native } {
+    issue_page(IssueFilter {
+        status: "", build: "", os: "", platform: "", since: "", fingerprint: fp.clone(), limit: 1
+    })
+}
+
+fn build_list(platform: str) -> std.json.Value needs { Native } {
+    query(c"SELECT json_object('build',app_build) FROM reports WHERE platform=?1
+        GROUP BY app_build ORDER BY CAST(app_build AS INTEGER) DESC,app_build DESC LIMIT 1024",[platform.clone()])
+}
+
+fn os_counts(f: IssueFilter) -> std.json.Value needs { Native } {
+    first_row(query(c"SELECT json_group_object(os_family,n) FROM (
+        SELECT os_family,count(DISTINCT issue_fingerprint) AS n FROM reports
+        JOIN issues ON fingerprint=issue_fingerprint
+        WHERE (?1='' OR status=?1) AND (?2='' OR app_build=?2) AND platform=?3 GROUP BY os_family)",
+        [f.status.clone(),f.build.clone(),f.platform.clone()]))
+}
+
+fn mark_viewed(fp: str, count: i64) -> bool needs { Native } {
+    run(c"UPDATE issues SET viewed_count=max(viewed_count,CAST(?2 AS INTEGER)) WHERE fingerprint=?1",
+        [fp.clone(),"$count"]) == 1
+}
+
+fn delete_closed(fp: str) -> bool needs { Native } {
+    if !exec(c"BEGIN IMMEDIATE") { return false }
+    finish(run(c"DELETE FROM reports WHERE issue_fingerprint=?1",[fp.clone()]) >= 0
+        && run(c"DELETE FROM issues WHERE fingerprint=?1 AND status='closed'",[fp.clone()]) == 1)
 }

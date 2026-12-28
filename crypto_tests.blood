@@ -17,3 +17,23 @@ test "RFC 4231 HMAC-SHA-256 cases 1, 2, 6 and 7" {
         assert hash_hex("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.", key) == "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"
     }
 }
+
+test "Openwall wrapper.c vectors and fail-closed settings" {
+    provide { Native } {
+        let hash = r"$2a$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW"
+        assert password_matches("U*U", hash)
+        assert password_matches("U*U*", r"$2a$05$CCCCCCCCCCCCCCCCCCCCC.VGOzA784oUp/Z0DY336zx7pLYAy0lwK")
+        assert password_matches("U*U*U", r"$2a$05$XXXXXXXXXXXXXXXXXXXXXOAcXxm9kjPGEMsLznoKqmqw7tc8WCx4a")
+        assert password_matches("U*U",hash.replace("2a","2b"))
+        assert password_matches("U*U",hash.replace("2a","2y"))
+        assert !password_matches("U*U*", hash)
+        assert !password_matches("U*U", hash.replace("05","13"))
+        assert !password_matches("U*U", hash.replace("05","5a"))
+        assert !password_matches("U*U", hash.replace(".","/"))
+        assert !password_matches("U*U", hash[0..59])
+        assert !password_matches("U*U", hash.replace("05","31"))
+        assert !password_matches("U*U", hash.replace("05","03"))
+        assert !password_matches("U*U", hash.replace("2a","2x"))
+        assert !password_matches("U*U", hash.replace("C","!"))
+    }
+}

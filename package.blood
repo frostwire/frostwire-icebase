@@ -13,7 +13,7 @@ Package {
     ffi: Ffi {
         symbols: ["icebase_*"]
         common: Link {
-            c_sources: ["c/shim.c", "c/sha256/sha256.c", "c/sqlite/sqlite3.c"]
+            c_sources: ["c/shim.c", "c/crypt_blowfish/crypt_blowfish.c", "c/sha256/sha256.c", "c/sqlite/sqlite3.c"]
             include_dirs: ["c/sqlite"]
             c_flags: ["-O2", "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_DQS=0"]
         }

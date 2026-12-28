@@ -6,7 +6,7 @@ fn valid_presence(r: std.json.Value) -> bool {
     if !product(string(r, "platform")) || !between(field(r, "crash_reports"), 0, 1000) { return false }
     for k in ["app_version", "app_build"] {
         let s = string(r, k)
-        if s == "unknown" || !fits(s, 32, "$WORD.-") { return false }
+        if s == "unknown" || !release_token(s) { return false }
     }
     if has(r, "stall_reports") { return r.len() == 6 && between(field(r, "stall_reports"), 0, 1000) }
     r.len() == 5

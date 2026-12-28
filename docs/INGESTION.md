@@ -1,4 +1,4 @@
-# Reports, presence and MCP
+# Reports, presence, MCP and dashboard
 
 Run `make gates` to check, test, build and run parity. Start the release
 binary with `./icebase`. It listens on loopback. Set `ICEBASE_PORT`
@@ -8,7 +8,7 @@ generated presence key across restarts. See [PARITY.md](PARITY.md) for
 the environment variable formats.
 
 The server handles `POST /`, `POST /presence.php` and `POST /mcp.php`.
-The dashboard has no route yet. Leave
+Open `/admin.php` for the dashboard. Leave
 `ICEBASE_CLOCK_FILE` unset outside tests. With the variable set, each
 request reads up to 32 bytes of Unix seconds from a regular file.
 Missing or invalid values fall back to the wall clock.
@@ -19,6 +19,47 @@ have a separate 64 KiB application limit. The two persistent databases
 open lazily. A private in-memory SQLite database holds live counts
 and two-hour deduplication keys. Its page budget is 32 MiB. At capacity,
 a failed insert returns 503. A restart clears live state.
+
+## Dashboard
+
+Set `ICEBASE_ADMIN_PASSWORD_HASH` to standard base64 of a bcrypt verifier.
+Use the account `admin`. The same Openwall code verifies 2a, 2b and 2y on
+both platforms. Missing or malformed settings and costs outside 4–12
+disable sign-in and remembered access. The worker checks one password
+at a time. Across sessions it allows five checks in a rolling four-second
+window measured on a monotonic clock. Excess attempts get the usual 401.
+This replaces the reference server's random sleep after failures. The limit is
+for everyone together, so somebody who keeps guessing can also keep you from
+signing in. Limit POSTs to `/admin.php` per address in the proxy.
+
+Terminate HTTPS at the proxy. Set `ICEBASE_SECURE_COOKIES=1` there in the
+server environment, or have the proxy overwrite `X-Forwarded-Proto` with
+`https`. Preserve Host and forward the browser's Fetch Metadata headers.
+Serve the dashboard on a dedicated origin. All cookies are HttpOnly,
+SameSite Strict and scoped to the root. The session ID rotates on sign-in
+and sign-out. The in-memory store keeps at most 512 sessions, favoring
+signed-in sessions. Anonymous sessions expire after 30 minutes and signed-in
+sessions after 24 hours. Restarting clears both. The optional 30-day
+remember cookie is stateless. Sign-out clears it in the browser. Rotating
+the verifier and restarting invalidates outstanding cookies.
+
+Forms require the session's CSRF field. Opening a detail page marks the
+displayed occurrence count viewed. The server rejects POSTs from other sites
+and sibling origins using Fetch Metadata, with Origin and Referer checks when
+supplied by older clients. A link from another site gets a small page that
+loads the same address again, because the browser sends no Strict cookies with
+the first request.
+Queries, cookie headers and URL-encoded bodies each allow 8 KiB, 64 fields,
+128 bytes per name and 1,024 per value. Duplicate keys are rejected, except in
+cookies: other sites of the same domain set those, so the first one counts and
+oversized ones are skipped.
+
+The inbox shows 100 issues per page in stable order, newest first.
+The picker lists up to 1,024 builds per product. Dashboard and MCP share
+issue summaries, Copy text, release counts and percentage calculations.
+All assets are compiled in. The CSP allows the local stylesheet and script
+and two fixed inline event handlers by digest. The chart data is JSON in
+an escaped HTML attribute. No page loads remote resources.
 
 ## MCP
 
@@ -67,11 +108,11 @@ Use `file icebase-linux-*` to check the architecture and static linkage.
 | --- | --- |
 | Ingestion (enabled) | transport, java, stacks, combinations, groups, cli, dropped, rollback, busy, heartbeat, sessions, short_key |
 | MCP (enabled) | titles, grouping, schema, existing, legacy, lifecycle, large_filter, rollup, ranking, access, protocol, arguments, changes, listing, short_bearer, long_bearer, copies |
-| Dashboard | live, charts, settlement, assets, signin, remember, filters, actions |
-| Mixed | escaping, disabled, misconfigured, unavailable |
+| Dashboard (enabled) | live, charts, settlement, assets, signin, remember, filters, actions |
+| Mixed (enabled) | escaping, disabled, misconfigured, unavailable |
 
-The runner selects whole cases. The eight dashboard and four mixed
-cases await dashboard support. [Extra MCP checks](../tests/mcp_limits.py)
+The runner selects whole cases. [Dashboard checks](../tests/dashboard.py)
+cover cookie rotation, expiry, failed attempts, paging, headers and escaping. [Extra MCP checks](../tests/mcp_limits.py)
 exercise disabled credentials, storage loss and input boundaries.
 [Ingestion checks](../tests/ingestion.py) exercise storage directly.
 These tests are counted separately from parity.

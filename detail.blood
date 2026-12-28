@@ -1,0 +1,72 @@
+namespace icebase
+
+fn history_link(pos: i64, enabled: bool, url: str, newer: bool) -> str {
+    let cls = if enabled { "" } else { "disabled" }
+    let href = if enabled { "$url&report=$pos" } else { "#" }
+    let label = if newer { "Newer" } else { "Older" }
+    let arrow = if newer { "&lt;" } else { "&gt;" }
+    "<a class=\"report-nav-button $cls\" href=\"$href\" aria-label=\"$label report\">$arrow</a>"
+}
+
+fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str needs { Native } {
+    if report.is_null() { return "<p class=\"empty\">No reports found.</p>" }
+    let prev = history_link(pos-1,pos>0,url,true)
+    let next = history_link(pos+1,pos+1<count,url,false)
+    let received = string(report,"received")
+    let details = parse_body(std.bytes.of_str(string(report,"payload")),7)
+    let encoded = details.encode().replace("/","\\/")
+    let digest = hash_hex("$received$encoded",b"")
+    if digest.len()<12 { return "" }
+    let id = digest[0..12]
+    let version = html(string(report,"version"))
+    let build = html(string(report,"build"))
+    let platform = html(string(report,"platform"))
+    let kind = html(string(report,"type"))
+    let pretty = std.json.encode_pretty_with(details,std.json.PrettyOptions { indent: 4, escape_non_ascii: true })
+    let out = "                                            <nav class=\"report-nav\" aria-label=\"Report history\">$prev<span>Report ${pos+1} of $count</span>$next</nav>
+                                                <article class=\"report\"><div class=\"report-meta\"><strong>$version ($build)</strong><span>$platform / $kind / ${html(received)}</span></div><dl class=\"report-environment\">"
+    for spec in ENVIRONMENT.lines() {
+        let pair = split_first(spec,":")
+        let v = field(details,pair.before)
+        if !v.is_null() {
+            let value = html(environment_value(pair.before,v))
+            out.push("<div><dt>${pair.after}</dt><dd>$value</dd></div>")
+        }
+    }
+    out.push("</dl><div class=\"report-tabs\" role=\"tablist\" aria-label=\"Report representation\"><button type=\"button\" class=\"report-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"trace-$id\" data-report-panel=\"trace-$id\">Stack trace</button><button type=\"button\" class=\"report-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"json-$id\" data-report-panel=\"json-$id\">JSON</button></div><pre id=\"trace-$id\" class=\"report-panel\" role=\"tabpanel\">${html(stack_trace(details))}</pre><pre id=\"json-$id\" class=\"report-panel\" role=\"tabpanel\" hidden>${html(pretty)}</pre></article>
+                    ")
+    out
+}
+
+fn issue_detail(issue: std.json.Value, report: std.json.Value, pos: i64, url: str, csrf: str) -> str needs { Native } {
+    let oldest = title_report(issue)
+    let title = html(issue_title(oldest,false))
+    let raw = html(issue_title(oldest,true))
+    let event = if raw==title { "" } else { "$raw &middot; " }
+    let id = html(string(issue,"id"))
+    let status = html(string(issue,"status"))
+    let fp = html(string(issue,"fingerprint"))
+    let count = number(issue,"occurrences")
+    let out = "                <div class=\"panel-heading\"><div><span class=\"eyebrow\">ISSUE DETAIL</span><h2>$title</h2><small class=\"fingerprint\">$event#$id</small></div><div class=\"heading-actions\"><button type=\"button\" class=\"copy-button\" data-copy-target=\"issue-copy-text\">Copy</button><span class=\"badge $status\">${status_label(status)}</span></div></div>
+                <textarea id=\"issue-copy-text\" class=\"copy-source\" readonly hidden>${html(copy_text(issue,report,pos))}</textarea>
+                <dl class=\"facts\"><div><dt>Occurrences</dt><dd>$count</dd></div>"
+    if field(issue,"builds") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            out.push("<div><dt>Build ${html(keys.get(i))}</dt><dd>${html(values.get(i).encode())}</dd></div>")
+        }
+    }
+    let first = html(string(issue,"first_seen"))
+    let last = html(string(issue,"last_seen"))
+    out.push("<div><dt>First seen</dt><dd>$first</dd></div><div><dt>Last seen</dt><dd>$last</dd></div></dl>
+                <form class=\"state-form\" method=\"post\">${csrf_field(csrf)}<input type=\"hidden\" name=\"fingerprint\" value=\"$fp\"><label for=\"status\">Set lifecycle</label><select id=\"status\" name=\"status\">")
+    for key in std.text.split(STATUSES," ") { out.push(option(key,status_label(key),key==status)) }
+    out.push("</select><button type=\"submit\">Update issue</button>")
+    if status=="closed" {
+        out.push("<button class=\"delete-button\" type=\"submit\" name=\"action\" value=\"delete\" onclick=\"return window.confirm('Permanently delete this closed issue and all its reports?');\">Delete closed issue</button>")
+    }
+    out.push("</form>
+                <div class=\"reports\"><h3>Recent reports</h3>
+                    ${report_html(report,pos,count,url)}                </div>
+            ")
+    out
+}

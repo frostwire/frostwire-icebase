@@ -6,9 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "sha256/sha256.h"
-#ifdef __linux__
-#include <crypt.h>
-#endif
+#include "crypt_blowfish/crypt_blowfish.h"
 
 // One synchronous Blood handler at a time. No borrowed memory survives a call.
 // Slots 0/1 are persistent files, 2 is private memory. Recheck file identity
@@ -151,15 +149,24 @@ int icebase_copy(unsigned char *p, size_t n) {
     return 1;
 }
 
-// macOS crypt lacks bcrypt. Reject unsupported formats and crypt error markers.
+// Reject invalid settings before using them for either bcrypt or remember HMAC.
+// Costs above 12 would monopolize the synchronous worker.
+int icebase_verifier(const char *hash) {
+    const char *alphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    if (strlen(hash) != 60 || strncmp(hash, "$2", 2) || !strchr("aby", hash[2]) ||
+        hash[3] != '$' || hash[6] != '$' || strspn(hash + 4, "0123456789") != 2 ||
+        strspn(hash + 7, alphabet) != 53 || !strchr(".Oeu", hash[28]) ||
+        !strchr(".CGKOSWaeimquy26", hash[59])) return 0;
+    int cost = 10 * (hash[4] - '0') + hash[5] - '0';
+    return cost >= 4 && cost <= 12;
+}
+
+// NUL-free strings from Blood. Keep the computed verifier off the heap.
 int icebase_password(const char *plain, const char *hash) {
-#ifdef __linux__
-    if (strlen(plain) > 1024 || strlen(hash) != 60 || strncmp(hash, "$2", 2) ||
-        !strchr("aby", hash[2]) || hash[3] != '$') return 0;
-    const char *value = crypt(plain, hash);
-    if (!value || strlen(value) != 60) return 0;
-    return icebase_equal(hash, 60, value, 60);
-#else
-    return 0;
-#endif
+    char out[61];
+    if (!*plain || strlen(plain) > 1024 || !icebase_verifier(hash)) return 0;
+    int ok = _crypt_blowfish_rn(plain, hash, out, sizeof out) &&
+             icebase_equal(hash, 60, out, 60);
+    sha256_clear((unsigned char *)out, sizeof out);
+    return ok;
 }

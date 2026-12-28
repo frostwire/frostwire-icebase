@@ -26,9 +26,11 @@ fn secret(name: str) -> Vec<u8> needs { std.sys.Env } {
     std.enc.base64_decode_vec(std.bytes.of_str(encoded), .Standard) ?? Vec.new<u8>()
 }
 
-fn admin_verifier() -> str needs { std.sys.Env } {
+fn admin_verifier() -> str needs { std.sys.Env, Native } {
     let value = std.text.from_utf8(secret("ICEBASE_ADMIN_PASSWORD_HASH")) ?? ""
-    if value.len() == 60 && value.starts_with("$$2") { value } else { "" }
+    provide { std.mem.Arena } {
+        if Native.verifier(std.ffi.CStr.from_str(value) ?? c"") == 1 { value } else { "" }
+    }
 }
 
 fn mcp_digest() -> str needs { std.sys.Env } {

@@ -20,6 +20,8 @@ const WORD: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 
 fn hex_id(s: str) -> bool { s.len() == 32 && fits(s, 32, "0123456789abcdef") }
 
+fn release_token(s: str) -> bool { fits(s,32,"$WORD.-") }
+
 fn printable(s: str, max: u64) -> bool {
     if s.len() == 0 || s.len() > max { return false }
     for b in std.bytes.of_str(s) { if b < 32 || b > 126 { return false } }

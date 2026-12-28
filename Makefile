@@ -4,7 +4,8 @@ export PYTHONDONTWRITEBYTECODE := 1
 
 CASES := transport java stacks combinations groups cli dropped rollback busy heartbeat sessions short_key \
          titles grouping schema existing legacy lifecycle large_filter rollup ranking access protocol \
-         arguments changes listing short_bearer long_bearer copies
+         arguments changes listing short_bearer long_bearer copies \
+         live charts settlement assets signin remember filters actions escaping disabled misconfigured unavailable
 
 .PHONY: build check test parity gates version
 
@@ -13,7 +14,7 @@ build: icebase
 version:
 	@$(BLOOD) --version | grep '^blood 0\.0\.25 '
 
-icebase: $(filter-out %_tests.blood,$(wildcard *.blood)) package.lock c/sha256/sha256.c c/sha256/sha256.h c/shim.c c/sqlite/sqlite3.c c/sqlite/sqlite3.h | version
+icebase: $(filter-out %_tests.blood,$(wildcard *.blood)) package.lock $(wildcard c/crypt_blowfish/*) c/sha256/sha256.c c/sha256/sha256.h c/shim.c c/sqlite/sqlite3.c c/sqlite/sqlite3.h | version
 	$(BLOOD) build icebase.main --release --frozen -o $@
 
 check: version
@@ -30,6 +31,7 @@ parity: build
 	done
 	python3 tests/ingestion.py
 	python3 tests/mcp_limits.py
+	python3 tests/dashboard.py
 
 gates: check test parity
 
