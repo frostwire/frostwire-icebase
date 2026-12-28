@@ -5,6 +5,9 @@ plugins {
 
 group = 'com.frostwire'
 version = '1.1.0'
+allprojects {
+    tasks.withType(Jar).configureEach { from(rootProject.file('../LICENSE')) { into 'META-INF' } }
+}
 
 java {
     withSourcesJar()

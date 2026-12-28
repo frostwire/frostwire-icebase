@@ -1,7 +1,7 @@
 # Makefile of Icebase. `make` lists the targets. `make gates` is what CI runs, and every CI step is
 # one of these targets, so nobody has to remember the long compiler lines.
 .PHONY: help build run check lint test parity e2e gates fetch version linux linux-x86_64 linux-aarch64 \
-	client client-test client-smoke
+	client client-test client-smoke client-publish
 
 default: help
 
@@ -91,6 +91,22 @@ linux-x86_64 linux-aarch64: linux-%: version
 
 client: ## The Java library, as a Maven repository in client/build/repo
 	cd client && $(GRADLE) publishClientPublicationToFolderRepository
+
+# DEST is the maven folder of the web server, as rsync takes it. Older versions stay: Gradle adds this
+# one to the published index, and --ignore-existing never replaces a file of a published version.
+client-publish: ## Publish the Java library to a Maven repository (DEST=host:/path/maven URL=https://host/maven)
+	@test -n "$(DEST)" && test -n "$(URL)" || { echo "Set DEST and URL"; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "Commit first"; exit 1; }
+	rm -rf client/build/repo
+	@set -e; for a in icebase-client icebase-android; do \
+		d=client/build/repo/com/frostwire/$$a; mkdir -p $$d; \
+		curl -fs -o $$d/maven-metadata.xml $(URL)/com/frostwire/$$a/maven-metadata.xml \
+			&& grep -q "<artifactId>$$a<" $$d/maven-metadata.xml || rm -f $$d/maven-metadata.xml; \
+	done
+	$(MAKE) client
+	test -d client/build/repo/com/frostwire/icebase-android/*/
+	rsync -rt --ignore-existing --exclude 'maven-metadata.xml*' client/build/repo/ $(DEST)/
+	rsync -rt --include '*/' --include 'maven-metadata.xml*' --exclude '*' client/build/repo/ $(DEST)/
 
 client-test: build ## Tests and API documentation of the Java library
 	cd client && $(GRADLE) test javadoc

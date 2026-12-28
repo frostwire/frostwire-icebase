@@ -325,14 +325,14 @@ What it means for the build:
 6. `setup`, `doctor`, `backup`, the install script and the server guide (done)
 7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot (done, except exceptions from logs and executor tasks)
 8. FrostWire's own server: a shadow first, then the switch (see below). `compare` and `copy-status` are done, see [SHADOW.md](SHADOW.md)
-9. This repository becomes public, and the first release: packages for the server, the jar on dl.frostwire.com
+9. The jars on dl.frostwire.com, and the first release of the server with packages (the repository is public)
 10. Validate the Android adapter beside Firebase before replacing it
 
 Steps 3 and 7 can overlap.
 
 ## Shadow, then switch
 
-The repository stays private until this server has replaced the PHP one in production.
+The PHP server stays in charge until this one has replaced it in production.
 
 Before that, both run side by side on the same requests. nginx's `mirror` sends a copy of each report
 and heartbeat to the new server and ignores its answer, so clients always get PHP's:

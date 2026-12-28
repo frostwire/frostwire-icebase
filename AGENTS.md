@@ -24,4 +24,4 @@ The compiler has its own manual: `blood guide`.
 6. Words that belong to FrostWire live in `examples/frostwire.toml`, never in the source.
 7. A new dependency needs a line in `DEPENDENCIES.md`. The project is MIT: don't copy from GPL code.
 8. The README says what works today, not what is planned.
-9. Never tag, publish or make the repository public unasked.
+9. Never tag or publish unasked. The repository is public: no server names, paths, keys or real reports.
