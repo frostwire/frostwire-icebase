@@ -1,0 +1,29 @@
+namespace icebase
+
+// Minute deltas are independent of the per-session deduplication key.
+fn record_requests(r: std.json.Value, hour: str, id: str) -> bool needs { Native } {
+    exec(c"CREATE TABLE IF NOT EXISTS request_hours(
+        platform TEXT NOT NULL,hour TEXT NOT NULL,app_version TEXT NOT NULL,app_build TEXT NOT NULL,
+        requests INTEGER NOT NULL,failed_requests INTEGER NOT NULL,stuck_requests INTEGER NOT NULL,
+        PRIMARY KEY(platform,hour,app_version,app_build)) WITHOUT ROWID")
+    && run(c"INSERT INTO request_hours VALUES(?1,?2,?3,?4,?5,?6,?7)
+        ON CONFLICT DO UPDATE SET requests=min(900000000000000,requests+excluded.requests),
+        failed_requests=min(900000000000000,failed_requests+excluded.failed_requests),
+        stuck_requests=min(900000000000000,stuck_requests+excluded.stuck_requests)",
+        [id.clone(),hour.clone(),string(r,"app_version"),string(r,"app_build"),
+        "${default_int(r,"requests",0)}","${default_int(r,"failed_requests",0)}","${default_int(r,"stuck_requests",0)}"])==1
+}
+
+// Called immediately after release_series on the same metrics handle.
+fn request_summary(platform: str, span: str, now: i64) -> std.json.Value needs { Native, Settings } {
+    if app_kind(platform)!="server" || run(c"SELECT count(*) FROM sqlite_schema WHERE name='request_hours'",[])!=1 { return .Null }
+    let days = if span=="7d" { 6i64 } else { 29i64 }
+    let first = if span=="24h" { stamp(now-82800)[0..13].clone() } else { stamp(now-days*86400)[0..10].clone() }
+    query(c"WITH counts AS (
+        SELECT app_version,app_build,sum(requests) n,sum(failed_requests) f,sum(stuck_requests) s
+        FROM request_hours WHERE platform=?1 AND hour BETWEEN ?2 AND ?3 GROUP BY app_version,app_build)
+        SELECT json_object('version',app_version,'build',app_build,'requests',n,'failed_requests',f,
+            'stuck_requests',s,'error_free_percent',round(100.0*(n-f)/nullif(n,0),4),
+            'stuck_per_million',round(1000000.0*s/nullif(n,0),2)) FROM counts ORDER BY n DESC,app_build,app_version LIMIT 100",
+        [platform.clone(),first,stamp(now)[0..13].clone()])
+}

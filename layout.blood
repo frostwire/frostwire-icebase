@@ -62,11 +62,17 @@ fn controls(d: Desk) -> str needs { Settings } {
     let out = "    <nav class=\"filters\" aria-label=\"Issue filters\">
 "
     for key in std.text.split(STATUSES," ") {
-        let link = tab(status==key,filters_url(platform,key,f.build,f.os),status_label(key))
+        let link = tab(status==key,filters_url(platform,key,f.build,f.os,f.kind),status_label(key))
         out.push("                    $link\n")
     }
-    let all = tab(status=="all",filters_url(platform,"all",f.build,f.os),"All")
+    let all = tab(status=="all",filters_url(platform,"all",f.build,f.os,f.kind),"All")
     let os = if f.os == "" { "" } else { "<input type=\"hidden\" name=\"os\" value=\"${f.os}\">" }
+    if app_kind(platform)=="server" {
+        os.push("<label>Kind<select name=\"kind\" onchange=\"this.form.submit()\">")
+        os.push(option("","All kinds",f.kind==""))
+        for k in event_choices().split(" ") { os.push(option(k,k.replace("_"," "),f.kind==k)) }
+        os.push("</select></label>")
+    }
     out.push("                $all
         <form class=\"build-filter\" method=\"post\" action=\"admin.php\">
             <input type=\"hidden\" name=\"action\" value=\"select_build\">
@@ -81,7 +87,7 @@ fn controls(d: Desk) -> str needs { Settings } {
         let build = string(row,"build")
         out.push(option(build,build,f.build==build))
     }
-    let any = tab(f.os=="",filters_url(platform,status,f.build,""),"All")
+    let any = tab(f.os=="",filters_url(platform,status,f.build,"",f.kind),"All")
     out.push("            </select>
         </form>
     </nav>
@@ -92,7 +98,7 @@ fn controls(d: Desk) -> str needs { Settings } {
     for key in std.text.split(SYSTEMS," ") {
         let name = match key { "windows" => "Windows", "macos" => "macOS", _ => "Linux" }
         let count = default_int(d.counts,key,0)
-        let link = tab(f.os==key,filters_url(platform,status,f.build,key),"$name ($count)")
+        let link = tab(f.os==key,filters_url(platform,status,f.build,key,f.kind),"$name ($count)")
         out.push("                    $link\n")
     }
     out.push("            </nav>\n")
@@ -129,7 +135,7 @@ fn inbox(d: Desk, rows: std.json.Value) -> str needs { Settings } {
             ")
     }
     let f = d.filter
-    let base = filters_url(f.platform,d.status,f.build,f.os)
+    let base = filters_url(f.platform,d.status,f.build,f.os,f.kind)
     let n = f.offset/PAGE_SIZE+1
     if n>1 { out.push("<a href=\"$base&page=${n-1}\">Previous page</a>") }
     if f.offset+PAGE_SIZE < total { out.push("<a href=\"$base&page=${n+1}\">Next page</a>") }

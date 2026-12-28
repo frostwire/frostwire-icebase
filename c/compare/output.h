@@ -53,13 +53,13 @@ static const char notes[] =
     "not checked here: dashboard pages, MCP answers, refused requests, memory and response times.";
 
 static int summary(Shadow *s, int json) {
-    int mismatch = 0;
+    int mismatch = 0, tables = s->request_table ? TABLES : REQUESTS;
     int keys = s->hashes[0] && s->hashes[1] && !s->overlap;
     if (json)
         printf("{\"tables\":{");
     else
         printf("%-17s %9s %9s %9s %9s %9s\n", "what", "old", "new", "equal", "different", "explained");
-    for (int i = 0; i < TABLES; i++) {
+    for (int i = 0; i < tables; i++) {
         Totals *t = &s->totals[i];
         mismatch |= t->different != 0;
         if (json)
@@ -81,14 +81,14 @@ static int summary(Shadow *s, int json) {
     else {
         printf("UTC seconds [%lld, %lld), older read %lld. Excluded at upper bound old/new:", s->since,
                s->until, s->oldest);
-        for (int i = 0; i < TABLES; i++) {
+        for (int i = 0; i < tables; i++) {
             Totals *t = &s->totals[i];
             printf(" %s %lld/%lld", layouts[i].name, t->excluded[0] - t->before[0],
                    t->excluded[1] - t->before[1]);
         }
         if (s->since != -62167219200LL) {
             printf("\nBefore since old/new:");
-            for (int i = 0; i < TABLES; i++)
+            for (int i = 0; i < tables; i++)
                 printf(" %s %lld/%lld", layouts[i].name, s->totals[i].before[0], s->totals[i].before[1]);
         }
         printf("\nMissing/invalid nonce %lld/%lld, partial issues %lld, largest received_at gap %lld s\n",

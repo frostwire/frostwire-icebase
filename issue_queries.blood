@@ -1,7 +1,7 @@
 namespace icebase
 
 struct IssueFilter {
-    status: str, build: str, os: str, platform: str, since: str, fingerprint: str, limit: i64, offset: i64 = 0
+    status: str, build: str, os: str, platform: str, since: str, fingerprint: str, limit: i64, offset: i64 = 0, kind: str = ""
 }
 
 fn first_row(rows: std.json.Value) -> std.json.Value {
@@ -34,10 +34,10 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Settings, Native } {
     query(c"WITH page AS MATERIALIZED (
         SELECT i.*,count(*) OVER () AS total FROM issues i
         WHERE (?1='' OR status=?1) AND last_seen_at>=?5 AND (?6='' OR fingerprint=?6)
-        AND CASE WHEN ?2='' AND ?3='' AND ?4='' THEN
+        AND CASE WHEN ?2='' AND ?3='' AND ?4='' AND ?10='' THEN
             EXISTS(SELECT 1 FROM reports WHERE issue_fingerprint=i.fingerprint)
         ELSE fingerprint IN (SELECT issue_fingerprint FROM reports
-            WHERE (?2='' OR app_build=?2) AND (?3='' OR os_family=?3) AND (?4='' OR platform=?4)) END
+            WHERE (?2='' OR app_build=?2) AND (?3='' OR os_family=?3) AND (?4='' OR platform=?4) AND (?10='' OR report_type=?10)) END
         ORDER BY last_seen_at DESC,fingerprint LIMIT ?7 OFFSET ?8)
         SELECT json_object('total',total,'fingerprint',fingerprint,'id',substr(fingerprint,1,12),
             'status',status,'occurrences',occurrence_count,'viewed',viewed_count,
@@ -52,7 +52,7 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Settings, Native } {
         FROM page JOIN reports ON issue_fingerprint=fingerprint
         GROUP BY fingerprint ORDER BY last_seen_at DESC,fingerprint",
         [f.status.clone(), f.build.clone(), f.os.clone(), f.platform.clone(), f.since.clone(),
-         f.fingerprint.clone(), "${f.limit}", "${f.offset}",lexical])
+         f.fingerprint.clone(), "${f.limit}", "${f.offset}",lexical,f.kind.clone()])
 }
 
 fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
@@ -93,8 +93,8 @@ fn os_counts(f: IssueFilter) -> std.json.Value needs { Native } {
     first_row(query(c"SELECT json_group_object(os_family,n) FROM (
         SELECT os_family,count(DISTINCT issue_fingerprint) AS n FROM reports
         JOIN issues ON fingerprint=issue_fingerprint
-        WHERE (?1='' OR status=?1) AND (?2='' OR app_build=?2) AND platform=?3 GROUP BY os_family)",
-        [f.status.clone(),f.build.clone(),f.platform.clone()]))
+        WHERE (?1='' OR status=?1) AND (?2='' OR app_build=?2) AND platform=?3 AND (?4='' OR report_type=?4) GROUP BY os_family)",
+        [f.status.clone(),f.build.clone(),f.platform.clone(),f.kind.clone()]))
 }
 
 fn mark_viewed(fp: str, count: i64) -> bool needs { Native } {

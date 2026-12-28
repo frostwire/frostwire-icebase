@@ -23,7 +23,7 @@ fn catalog() -> std.json.Value needs { Settings } {
          "inputSchema":{"type":"object","properties":{
              "status":{"type":"string","enum":STATUSES,"default":"open"},
              "product":{"type":"string","enum":PRODUCTS,"description":|product_help|},
-             "os":{"type":"string","enum":SYSTEMS},
+             |kind|"os":{"type":"string","enum":SYSTEMS},
              "build":{"type":"string","pattern":BUILD_PATTERN,"description":"Only issues reported by this BUILD_TERM."},
              "since":{"type":"string","description":"Only issues last seen at or after this ISO-8601 UTC time, e.g. 2026-10-20T00:00:00Z."},
              "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}
@@ -62,9 +62,14 @@ fn catalog() -> std.json.Value needs { Settings } {
         let first = Settings.get(id,"freeze_since","")
         if first!="" { metrics_help.push(" $id reports freezes from $first.") }
     }
+    let kinds = ""
+    for id in products().split(" ") {
+        if app_kind(id)=="server" { kinds="\"kind\":{\"type\":\"string\",\"enum\":${choices(event_choices())}}," }
+    }
     let data = ""
     for part in template.split("|") {
-        if part=="product_help" { data.push(std.json.encode(Settings.get("",part,product_help))) }
+        if part=="kind" { data.push(kinds) }
+        else if part=="product_help" { data.push(std.json.encode(Settings.get("",part,product_help))) }
         else if part=="metrics_help" { data.push(std.json.encode(Settings.get("",part,metrics_help))) }
         else { data.push(part) }
     }

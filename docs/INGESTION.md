@@ -31,9 +31,30 @@ that same id when filtering issues or requesting metrics. The server,
 desktop and Android kinds use the [JVM fields](PARITY.md#desktop-and-android).
 Native uses the [CLI fields](PARITY.md#cli). The inventory describes the
 compatibility configuration. Report version and build grammars, extra fields,
-stall filters and labels depend on your file. A new server application can
-send today's crash, strictmode and watchdog reports. The planned client
-adapters and request counters are outside that protocol.
+stall filters and labels depend on your file. Server applications also accept the following extension.
+
+### Server extension
+
+Use the JVM envelope with token releases, numeric OS and runtime versions
+(digits and `._+-`, digit first), optional OS family Linux, Windows, macOS
+or Other and optional decimal CPU string 1–65,536. Use an array of 1–64
+JVM frames with class up to 200 bytes, method up to 160 and integer line
+−2 through 2,147,483,647. Process stalls may have an empty stack.
+The [kind table](../server_reports.blood) lists required measurements.
+Duration is 1–86,400,000 ms, pool size and deadlocked thread counts
+1–1,000,000, queued tasks 1–2,147,483,647. Process stalls use the JVM GC
+trio. Text extras are excluded. Filter by `kind` in the inbox or MCP
+`list_issues`. Stack grouping follows the application's package settings.
+
+A server heartbeat may include `requests`, `failed_requests` and
+`stuck_requests` as integer minute deltas from 0 through 1,000,000,000.
+Each accepted delta adds to the receiving UTC hour in the optional
+`request_hours` table. Missing counters contribute zero. Avoid replaying
+beats. Session flag deduplication does not deduplicate these deltas.
+The dashboard and MCP `release_metrics` include up to 100 releases by
+traffic in the selected window. MCP adds `request_metrics` with counts,
+error-free percentage and stuck requests per million. Rates with no
+requests are null. Compare treats an absent table as empty.
 
 The original SQLite databases open in place with
 `./icebase serve --config examples/frostwire.toml`. No conversion is needed.

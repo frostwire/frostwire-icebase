@@ -26,8 +26,13 @@ fn product_param(platform: str) -> str needs { Settings } {
     if platform == primary() { "" } else { "product=$platform&" }
 }
 
-fn filters_url(platform: str, status: str, build: str, os: str) -> str needs { Settings } {
+fn chosen_event(args: std.json.Value, platform: str) -> str needs { Settings } {
+    if app_kind(platform)=="server" { choice(args,"kind",event_choices(),"") } else { "" }
+}
+
+fn filters_url(platform: str, status: str, build: str, os: str, kind: str) -> str needs { Settings } {
     let tail = if os == "" { "" } else { "&os=$os" }
+    if kind!="" { tail.push("&kind=$kind") }
     "admin.php?${product_param(platform)}status=$status&build=$build$tail"
 }
 
@@ -40,6 +45,8 @@ fn after_change(platform: str, params: std.json.Value) -> str needs { Settings }
         if query != "" { query.push("&") }
         query.push("$k=$value")
     }
+    let kind = chosen_event(params,platform)
+    if kind!="" { query.push("&kind=$kind") }
     "admin.php?$query"
 }
 
@@ -86,7 +93,7 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     if v.post && string(form,"action") == "select_build" {
         let build = string(form,"build")
         if valid && has(form,"build") && (build == "" || listed(platform,build,builds)) {
-            let url = filters_url(platform,selected_status(form),build,choice(form,"os",SYSTEMS,""))
+            let url = filters_url(platform,selected_status(form),build,choice(form,"os",SYSTEMS,""),chosen_event(form,platform))
             let age = if build == "" { 0i64 } else { 31536000i64 }
             return redirect(303,url).with_header("Set-Cookie",cookie(name,build,v.now,age,v.secure))
         }
@@ -102,9 +109,10 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let os = choice(args,"os",SYSTEMS,"")
     let num = index_param(args,"page")
     let offset = if num > 1 && num <= 100000000 { (num-1)*PAGE_SIZE } else { 0i64 }
-    let f = IssueFilter { status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
+    let kind = chosen_event(args,platform)
+    let f = IssueFilter { kind: kind.clone(), status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
         os: os.clone(), platform: platform.clone(), fingerprint: "", since: "", limit: PAGE_SIZE, offset }
-    let url = filters_url(platform,status,build,os)
+    let url = filters_url(platform,status,build,os,kind)
     if offset > 0 { url.push("&page=$num") }
     let selected = string(args,"issue")
     let detail = ""
@@ -138,6 +146,6 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let (short,long) = live_counts(platform,v.now)
     let span = choice(args,"metrics",RANGES,"24h")
     let metrics = release_series(platform,span,3,v.now)
-    let charts = if detail == "" && !metrics.is_null() { release_html(metrics,platform,span) } else { "" }
+    let charts = if detail == "" && !metrics.is_null() { release_html(metrics,platform,span,request_summary(platform,span,v.now)) } else { "" }
     page(200,desk_html(desk,rows,short,long,error,charts,detail))
 }

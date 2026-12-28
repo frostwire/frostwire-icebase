@@ -76,6 +76,12 @@ def columns():
                         hour='2020-01-01T05', bucket='2020-01-01T05', period='day')
     with pair() as dirs:
         old, new = dirs
+        for d in (new, old):
+            sql(d, """CREATE TABLE request_hours(platform TEXT,hour TEXT,app_version TEXT,app_build TEXT,
+                      requests INTEGER,failed_requests INTEGER,stuck_requests INTEGER)""", (), 1)
+            sql(d, "INSERT INTO request_hours VALUES('app',?,'1','2',10,2,1)", (HOUR,), 1)
+            if d == new:
+                assert compare(dirs, 1)['tables']['request_hours']['different'] == 1
         before = snapshot(dirs)
         assert all(t['equal'] == 1 for t in compare(dirs)['tables'].values())
         assert snapshot(dirs) == before

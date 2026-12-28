@@ -103,6 +103,8 @@ fn valid_report(r: std.json.Value) -> bool needs { Settings } {
         } else if kind != "crash" || !required(r, "panic_kind panic_file panic_line stack_frames") { return false }
     } else {
         if !required(r, "os_version runtime_version memory_bucket") { return false }
+        let fields = event_spec(kind).after
+        if fields!="" { return server_event(r,fields) }
         let complete = match kind {
             "watchdog" => has(r, "missed_heartbeats")
             "crash" => required(r, "exception_class stack_frames")

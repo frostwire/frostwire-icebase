@@ -144,6 +144,12 @@ static int bucket_time(Cursor *clock, const char *period, const char *bucket, Co
 static int load_rows(Shadow *s, int table, int side, Cursor *insert, Cursor *clock, Cursor *parse) {
     const Layout *l = &layouts[table];
     int map[10] = {0}, n = strlen(l->types);
+    // Older databases have no request counters. Treat them as an empty stream.
+    if (table == REQUESTS) {
+        if (single_text(s->source[side][1], "SELECT count(*) FROM sqlite_schema WHERE name='request_hours'", "0"))
+            return 1;
+        s->request_table = 1;
+    }
     if (!columns(s, side, table, map)) return 0;
     snprintf(s->error, sizeof s->error, "%s %s: invalid data, read error or scratch limit",
              side ? "new" : "old", l->name);
@@ -175,7 +181,7 @@ static int load_rows(Shadow *s, int table, int side, Cursor *insert, Cursor *clo
             if (type == 'p' && !read_nonce(parse, v, &nonce)) return 0;
         }
         if (table >= SESSION &&
-            !bucket_time(clock, table == SESSION ? "hour" : cell(q, map[0]), cell(q, map[1]), &at, &width))
+            !bucket_time(clock, (table == SESSION || table == REQUESTS) ? "hour" : cell(q, map[0]), cell(q, map[1]), &at, &width))
             return 0;
         if (table == ISSUE) {
             const char *v = cell(q, map[1]);
@@ -204,7 +210,7 @@ static int stage(Shadow *s, int copy, Cursor *clock) {
     for (int file = 0; file <= (copy ? 0 : 1); file++) {
         for (int side = 0; side < 2; side++)
             if (!verify_source(s, side, file, !copy)) return 0;
-        for (int table = file ? SESSION : (copy ? ISSUE : REPORT); table <= (file ? ROLL : ISSUE); table++) {
+        for (int table = file ? SESSION : (copy ? ISSUE : REPORT); table <= (file ? REQUESTS : ISSUE); table++) {
             Cursor *insert = NULL;
             snprintf(s->error, sizeof s->error, "cannot stage %s", layouts[table].name);
             if (!create_stage(s->work, table, &insert)) return 0;

@@ -43,16 +43,21 @@ fn record(r: std.json.Value, now: i64, hash: str, platform: str) -> bool needs {
     let fresh = run(c"INSERT OR IGNORE INTO recent VALUES(?1,?2)", ["$hour|$hash|$crash$known$stalled", expires.clone()])
     let due = run(c"INSERT OR IGNORE INTO recent VALUES(?1,?2)", [hour.clone(), expires])
     if fresh < 0 || due < 0 { return false }
-    if fresh == 0 && due == 0 { return true }
+    let counts = false
+    for k in REQUEST_COUNTS.split(" ") { if has(r,k) { counts=true } }
+    if !counts && fresh == 0 && due == 0 { return true }
     if !database(METRICS) { return false }
+    if counts && !exec(c"BEGIN IMMEDIATE") { return false }
+    let ok = true
     if fresh == 1 {
         let version = field(r, "app_version").as_str() ?? unknown_release(platform)
         let build = field(r, "app_build").as_str() ?? unknown_release(platform)
-        if run(c"INSERT INTO session_hours(hour,session_hash,platform,app_version,app_build,crashed,stall_known,stalled)
+        ok = run(c"INSERT INTO session_hours(hour,session_hash,platform,app_version,app_build,crashed,stall_known,stalled)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(hour,session_hash) DO UPDATE SET
             crashed=max(crashed,excluded.crashed),stall_known=max(stall_known,excluded.stall_known),
             stalled=max(stalled,excluded.stalled)",
-            [hour, hash.clone(), platform.clone(), version, build, crash, known, stalled]) < 0 { return false }
+            [hour.clone(), hash.clone(), platform.clone(), version, build, crash, known, stalled]) >= 0
     }
-    due == 0 || roll_up(now)
+    if counts { ok = finish(ok && record_requests(r,hour,platform)) }
+    ok && (due == 0 || roll_up(now))
 }

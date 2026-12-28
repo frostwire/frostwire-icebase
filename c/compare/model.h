@@ -1,7 +1,7 @@
 #include <time.h>
 typedef sqlite3_stmt Cursor;
 typedef long long Count;
-enum { REPORT, ISSUE, SESSION, RELEASE, ROLL, TABLES };
+enum { REPORT, ISSUE, SESSION, RELEASE, ROLL, REQUESTS, TABLES };
 typedef struct {
     const char *name, *columns[10], *types;
     int keys;
@@ -28,7 +28,9 @@ static const Layout layouts[] = {
       "stall_known_sessions", "stalled_sessions"},
      "sssssiiii",
      5},
-    {"rolled_up", {"period", "bucket"}, "ss", 2}};
+    {"rolled_up", {"period", "bucket"}, "ss", 2},
+    {"request_hours", {"platform", "hour", "app_version", "app_build", "requests", "failed_requests",
+                       "stuck_requests"}, "ssssiii", 4}};
 typedef struct {
     Count rows[2], excluded[2], before[2], equal, different, explained;
 } Totals;
@@ -43,7 +45,7 @@ typedef struct {
     Count since, until, oldest, gap, fallback[2], partial, events[KINDS];
     Totals totals[TABLES];
     Example examples[KINDS][20];
-    int overlap, hashes[2];
+    int request_table, overlap, hashes[2];
     char error[256];
 } Shadow;
 

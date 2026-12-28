@@ -82,6 +82,9 @@ fn check_app(values: std.Map<str,str>, id: str) -> str {
     let fields = values.get_cloned("$id/fields") ?? ""
     if fields!="" {
         for key in fields.split(" ") {
+            if (values.get_cloned("$id/kind") ?? "server")=="server" && (server_key(key) || one(key,REQUEST_COUNTS)) {
+                return "field.$key: reserved for server monitoring"
+            }
             let spec = values.get_cloned("$id/field.$key") ?? ""
             let rule = field_rule(spec)
             if native && rule.kind=="oom" { return "field.$key: oom requires a JVM app, use int for native programs" }

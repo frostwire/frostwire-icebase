@@ -5,8 +5,17 @@ fn valid_presence(r: std.json.Value) -> bool needs { Settings } {
     if r.len() == 1 { return Settings.get("","legacy_presence","first")=="first" }
     if !product(string(r, "platform")) || !between(field(r, "crash_reports"), 0, 1000) { return false }
     if !valid_release(r,true) { return false }
-    if has(r, "stall_reports") { return r.len() == 6 && between(field(r, "stall_reports"), 0, 1000) }
-    r.len() == 5
+    let expected = 5u64
+    if has(r,"stall_reports") {
+        if !between(field(r,"stall_reports"),0,1000) { return false }
+        expected += 1
+    }
+    for k in REQUEST_COUNTS.split(" ") {
+        if !has(r,k) { continue }
+        if app_kind(string(r,"platform"))!="server" || !between(field(r,k),0,1000000000) { return false }
+        expected += 1
+    }
+    r.len()==expected
 }
 
 fn audience(platform: str) -> str needs { Settings } { Settings.get(platform,"live_group",platform) }

@@ -8,7 +8,7 @@ fn range_name(span: str) -> str {
     }
 }
 
-fn release_html(metrics: std.json.Value, platform: str, span: str) -> str needs { Settings } {
+fn release_html(metrics: std.json.Value, platform: str, span: str, requests: std.json.Value) -> str needs { Settings } {
     let name = html(std.text.ascii_upper_str(product_name(platform)))
     let out = "<section class=\"release-metrics\" aria-labelledby=\"release-metrics-title\">
     <div class=\"release-heading\">
@@ -18,6 +18,9 @@ fn release_html(metrics: std.json.Value, platform: str, span: str) -> str needs 
         out.push(tab(key==span,"admin.php?${product_param(platform)}metrics=$key",range_name(key)))
     }
     out.push("</nav>\n    </div>\n    ")
+    for row in elements(requests).view_of() {
+        out.push("<p>${html(string(row,"version"))} (${html(string(row,"build"))}) · Requests ${number(row,"requests")} · Failed ${number(row,"failed_requests")} · Stuck ${number(row,"stuck_requests")}</p>")
+    }
     if number(field(first_row(metrics),"window"),"n")==0 {
         out.push("        <p class=\"panel empty\">No sessions in the last ${range_name(span)}. Release metrics come from the presence heartbeat of ${html(Settings.get(platform,"empty_name",product_name(platform)))} builds that send their version.</p>
     ")

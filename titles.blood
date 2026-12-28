@@ -100,6 +100,13 @@ fn cli_title(r: std.json.Value) -> str needs { Settings } {
 fn issue_title(r: std.json.Value, raw: bool) -> str needs { Settings } {
     if app_kind(string(r,"platform"))=="native" { return clean_title(cli_title(r)) }
     let kind = string(r, "report_type")
+    let event = event_spec(kind).before
+    if event!="" {
+        if raw { return kind }
+        let where_at = frame_title(r,false)
+        if where_at!="" { event.push(" in $where_at") }
+        return clean_title(event)
+    }
     let strict = kind == "strictmode"
     let value = field(r, if strict { "violation_class" } else { "exception_class" })
     if (!strict && kind != "crash") || !value.is_str() { return "Watchdog report" }

@@ -27,7 +27,12 @@ thread_groups:Largest thread groups"
 
 fn environment(id: str) -> str needs { Settings } {
     let fields = Settings.get(id,"fields","")
-    if fields=="" { return ENVIRONMENT.clone() }
+    let base = ENVIRONMENT.clone()
+    if app_kind(id)=="server" { base.push("\nstalled_ms:Duration (ms)
+pool_size:Pool size
+queued_tasks:Queued tasks
+deadlocked_threads:Deadlocked threads") }
+    if fields=="" { return base }
     let inserts = std.Map.new<str,str>()
     for k in fields.split(" ") {
         let spec = field_rule(Settings.get(id,"field.$k",""))
@@ -36,7 +41,7 @@ fn environment(id: str) -> str needs { Settings } {
         inserts.insert(spec.after,move lines)
     }
     let out = ""
-    for line in ENVIRONMENT.lines() {
+    for line in base.lines() {
         if out!="" { out.push("\n") }
         out.push(line)
         out.push(inserts.get_cloned(split_first(line,":").before) ?? "")
@@ -85,6 +90,11 @@ fn stack_trace(r: std.json.Value) -> str needs { Settings } {
         for f in elements(stack).view_of() { out.push("\n\tat ${string(f,"function")}") }
         if stack.len() == 0 { out.push("\n\tno function names on this system") }
         return out
+    }
+    let event = event_spec(kind).before
+    if event!="" {
+        if stack.len()==0 { return "$event (no stack available)" }
+        return "$event${frame_lines(stack)}"
     }
     if kind == "strictmode" {
         let out = "StrictMode violation: ${string(r,"violation_class")}\nOccurrences: ${number(r,"violation_count")}"

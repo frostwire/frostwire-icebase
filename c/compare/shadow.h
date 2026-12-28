@@ -20,7 +20,8 @@ static int compare_tables(Shadow *s) {
            leftovers(s, SESSION,
                      "SELECT * FROM session_hours WHERE side=?1 AND rowid IN residual ORDER BY 1,2") &&
            simple_merge(s, RELEASE, "SELECT * FROM release_metrics WHERE side=?1 ORDER BY 1,2,3,4,5") &&
-           simple_merge(s, ROLL, "SELECT * FROM rolled_up WHERE side=?1 ORDER BY 1,2");
+           simple_merge(s, ROLL, "SELECT * FROM rolled_up WHERE side=?1 ORDER BY 1,2") &&
+           simple_merge(s, REQUESTS, "SELECT * FROM request_hours WHERE side=?1 ORDER BY 1,2,3,4");
 }
 
 static int shadow_run(Shadow *s, const char *old, const char *target, const char *since, const char *until,

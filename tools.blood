@@ -48,6 +48,10 @@ fn call_tool(params: std.json.Value, now: i64) -> str needs { Settings, Native, 
 }
 
 fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
+    let kind = string(args,"kind")
+    if has(args,"kind") && (!one(kind,event_choices()) || (has(args,"product") && app_kind(string(args,"product"))!="server")) {
+        return invalid_arg("invalid server report kind")
+    }
     let build = string(args, "build")
     if !field(args,"build").is_null() && !release_value(Settings.get("","mcp_build","token"),build) {
         if !digit_filter() { return invalid_arg("build must be 1..32 letters, digits, dots, hyphens or underscores") }
@@ -62,7 +66,7 @@ fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
     if limit < 1 || limit > 200 { return invalid_arg("limit must be between 1 and 200") }
     issue_list(issue_page(IssueFilter {
         status: field(args,"status").as_str() ?? "open", build, os: string(args,"os"),
-        platform: string(args,"product"), since, fingerprint: "", limit
+        kind, platform: string(args,"product"), since, fingerprint: "", limit
     }))
 }
 
@@ -130,5 +134,5 @@ fn metrics_tool(args: std.json.Value, now: i64) -> str needs { Settings, Native,
     let span = field(args,"range").as_str() ?? "24h"
     let rows = release_series(platform, span, top, now)
     if rows.is_null() { return "" }
-    metrics_output(rows, platform, span)
+    metrics_output(rows, platform, span,request_summary(platform,span,now))
 }

@@ -1,0 +1,78 @@
+namespace icebase
+
+// The first column also supplies the dashboard and MCP choices.
+const SERVER_EVENTS: str = "stuck_request:Stuck request:stalled_ms
+blocked_event_loop:Blocked event loop:stalled_ms
+pool_exhausted:Pool exhausted:stalled_ms pool_size queued_tasks
+deadlock:Deadlock:deadlocked_threads
+process_stall:Process stall:stalled_ms gc_count gc_window_ms gc_time_ms"
+
+const REQUEST_COUNTS: str = "requests failed_requests stuck_requests"
+
+fn server_key(key: str) -> bool {
+    for line in SERVER_EVENTS.lines() {
+        if one(key,split_first(split_first(line,":").after,":").after) { return true }
+    }
+    false
+}
+
+fn event_spec(kind: str) -> std.text.Pair {
+    for line in SERVER_EVENTS.lines() {
+        let pair = split_first(line,":")
+        if pair.before==kind { return split_first(pair.after,":") }
+    }
+    std.text.Pair { before:"", after:"" }
+}
+
+fn event_choices() -> str {
+    let kinds = "crash strictmode watchdog"
+    for line in SERVER_EVENTS.lines() { kinds.push(" ${split_first(line,":").before}") }
+    kinds
+}
+
+fn cpu_string(s: str) -> bool {
+    if !fits(s,5,DIGITS) { return false }
+    let n = std.num.parse_i64(s) ?? 0i64
+    n>=1 && n<=65536
+}
+
+fn server_event(r: std.json.Value, fields: str) -> bool needs { Settings } {
+    let id = string(r,"platform")
+    if app_kind(id)!="server" || !required(r,fields) { return false }
+    let stack = field(r,"stack_frames")
+    if !stack.is_array() || !frames(stack,false) { return false }
+    if stack.len()==0 && string(r,"report_type")!="process_stall" { return false }
+    for f in elements(stack).view_of() {
+        if string(f,"class").len()>200 || string(f,"method").len()>160 || number(f,"line")>2147483647 { return false }
+    }
+    if r is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            let v = values.get(i)
+            let s = v.as_str() ?? ""
+            if one(k,fields) {
+                let ok = match k {
+                    "stalled_ms" => between(v,1,86400000)
+                    "pool_size" | "deadlocked_threads" => between(v,1,1000000)
+                    "queued_tasks" => between(v,1,2147483647)
+                    _ => java_field(r,k,v,"strictmode") ?? false
+                }
+                if !ok { return false }
+                continue
+            }
+            let ok = match k {
+                "stack_frames" => true
+                "os_name" => one(s,"Linux Windows macOS Other")
+                "os_version" | "runtime_version" => begins(s,DIGITS) && fits(s,64,"$DIGITS._+-")
+                "cpu_count" => cpu_string(s)
+                "app_version" | "app_build" => fits(s,32,"$WORD.+-")
+                "schema_version" | "platform" | "report_nonce" | "report_type" | "uptime_s" | "memory_bucket" =>
+                    core_field(r,k,v,"",false) ?? false
+                _ => one(k,Settings.get(id,"fields","")) && field_rule(Settings.get(id,"field.$k","")).kind!="text"
+            }
+            if !ok { return false }
+        }
+        return true
+    }
+    false
+}
