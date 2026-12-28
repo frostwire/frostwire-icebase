@@ -8,7 +8,7 @@ It already works for FrostWire, written in PHP. This project is the rewrite in
 [Blood](https://github.com/anomalyco/blood), for every Java developer.
 
 [Reports, presence, MCP and the dashboard](INGESTION.md) and
-[application settings](SETTINGS.md) are implemented. Setup and the Java library are planned.
+[application settings](SETTINGS.md) are implemented. [Setup](INSTALL.md) is available. The Java library is planned.
 
 ## Goals
 

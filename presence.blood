@@ -28,7 +28,7 @@ fn refresh(platform: str, hash: str, now: i64) -> bool needs { Settings, Native,
 }
 
 fn heartbeat(r: std.json.Value, now: i64) -> bool needs { Settings, Native, std.sys.Env } {
-    let key = secret("ICEBASE_PRESENCE_HASH_KEY_B64")
+    let key = secret(BEAT_KEY)
     let n = key.len()
     let hash = if n >= 32 { hash_hex(string(r, "session_id"), key) } else { "" }
     Native.clear(mut key.items.slice_mut(0, n))

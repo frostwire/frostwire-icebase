@@ -14,7 +14,7 @@ build: icebase
 version:
 	@$(BLOOD) --version | grep '^blood 0\.0\.25 '
 
-icebase: $(filter-out %_tests.blood,$(wildcard *.blood)) package.lock $(wildcard c/crypt_blowfish/*) c/sha256/sha256.c c/sha256/sha256.h c/shim.c c/sqlite/sqlite3.c c/sqlite/sqlite3.h | version
+icebase: $(filter-out %_tests.blood,$(wildcard *.blood)) package.lock $(wildcard c/crypt_blowfish/*) c/sha256/sha256.c c/sha256/sha256.h $(wildcard c/*.h) c/shim.c c/sqlite/sqlite3.c c/sqlite/sqlite3.h | version
 	$(BLOOD) build icebase.main --release --frozen -o $@
 
 check: version
@@ -33,6 +33,7 @@ parity: build
 	python3 tests/mcp_limits.py
 	python3 tests/dashboard.py
 	python3 tests/settings.py
+	python3 tests/install.py
 
 gates: check test parity
 

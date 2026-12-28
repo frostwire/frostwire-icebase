@@ -1,0 +1,60 @@
+namespace icebase
+
+fn remove_install(state: str, purge: bool, mut s: Steps) -> str needs { Native, std.sys.Stdio } {
+    if kind_of(UNIT)!=0 {
+        if !owned(state,UNIT) { return "Left modified /$UNIT and its dependencies. Review the service manually." }
+        s.restart=action(ACTIVE)
+        if s.restart && !action(STOP) { return "Check systemctl stop icebase.service." }
+        s.disable=action(ENABLED)
+        if s.disable && !action(DISABLE) { return "Check systemctl disable icebase.service." }
+        s.units=true
+    }
+    let paths="$SITE $UNIT $BIN"
+    if purge { paths.push(" $CONF $ENVFILE") }
+    let site=false
+    for path in paths.split(" ") {
+        if kind_of(path)==0 { continue }
+        if !owned(state,path) { say("Left changed or unmanaged /$path"); continue }
+        if !change(path,0,true,"") { return "Check permissions for /$path." }
+        if path==SITE { site=true }
+    }
+    if s.units && !action(RELOAD_UNITS) { return "Check systemctl daemon-reload." }
+    if site {
+        if !action(TEST_SITE) { return "Run nginx -t and correct the configuration." }
+        s.reload=true
+        if !action(RELOAD_SITE) { return "Check systemctl status nginx." }
+    }
+    if !purge {
+        say("Kept /$DATA, /etc/icebase and account icebase. Use icebase uninstall --purge to remove data.")
+        return ""
+    }
+    if value_of(state,DATA)=="dir" {
+        for file in ["icebase.sqlite3","release-metrics.sqlite3"] {
+            let path="$DATA/$file"
+            if kind_of(path)==0 { continue }
+            if kind_of(path)!=2 { say("Left unsafe /$path"); continue }
+            if !change(path,0,true,"") { return "Check permissions for /$path." }
+        }
+    }
+    if !change(STATE,0,true,"") { return "Check permissions for /$STATE." }
+    ""
+}
+
+fn uninstall(state: str, purge: bool) -> u8 needs { Native, std.sys.Stdio } {
+    if state=="" { say("No installation record. Left all files alone."); return 0 }
+    let steps=Steps {}
+    let error=remove_install(state,purge,mut steps)
+    if transaction(error,steps)!=0 { return 1 }
+    if purge {
+        for dir in [DATA,"etc/icebase"] {
+            if value_of(state,dir)!="dir" { continue }
+            let removed=provide { std.mem.Arena } { Native.empty_dir(std.ffi.CStr.from_str(dir) ?? c"") }
+            if removed!=1 { say("Left /$dir and remaining contents.") }
+        }
+        if value_of(state,"user")=="created" && action(HAS_USER) {
+            if kind_of(DATA)!=0 || !action(DEL_USER) { say("Left icebase account. Check remaining files before userdel icebase.") }
+        }
+    }
+    say("Icebase uninstalled.")
+    0
+}

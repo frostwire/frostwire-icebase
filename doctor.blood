@@ -1,0 +1,47 @@
+namespace icebase
+
+fn probe_report(port: str) -> bool needs { Native, Settings, std.sys.Random } {
+    let id=primary()
+    let nonce=std.text.to_hex(std.sys.Random.bytes(16) ?? return false)
+    let body=r#"{"schema_version":1,"report_type":"crash","app_version":"1","app_build":"1","report_nonce":"NONCE","platform":"APP","stack_frames":[],"#.replace("NONCE",nonce).replace("APP",id)
+    if app_kind(id)=="native" {
+        body.push(r#""os_name":"other","os_arch":"other","process":"command","panic_kind":"other","panic_file":"probe.rs","panic_line":1}"#)
+    } else {
+        body.push(r#""os_version":"1","runtime_version":"1","memory_bucket":"lt_128m","exception_class":"Probe"}"#)
+    }
+    Native.probe(std.num.parse_i32(port) ?? 0,std.bytes.of_str(body))==1
+}
+
+fn diagnosis(ok: bool, label: str, repair: str) -> bool needs { std.sys.Stdio } {
+    if ok { say("OK    $label") } else { say("FAIL  $label — $repair") }
+    ok
+}
+
+fn doctor(state: str) -> u8 needs { Native, std.sys.Stdio, std.sys.Random } {
+    let config=if file_text(CONF,false) is .Some(source) { parse_settings(source) } else { bad_config("missing") }
+    let valid=config.error==""
+    let ok=diagnosis(state!="","installation record","check /$STATE and run icebase setup --yes")
+    if !diagnosis(valid,"settings","icebase check-config --config /$CONF") { ok=false }
+    if !diagnosis(valid_env(file_text(ENVFILE,true) ?? ""),"credentials and permissions","restore /$ENVFILE then chmod 600 /$ENVFILE") { ok=false }
+    if !diagnosis(action(HAS_USER) && owned(state,UNIT) && (owned(state,BIN) || same_program()),"account and program files","icebase setup --yes") { ok=false }
+    if !diagnosis(action(ACTIVE) && action(ENABLED),"systemd","systemctl enable --now icebase.service") { ok=false }
+    if !diagnosis(inspect(DATA,4)==1,"more than 64 MiB free","df -h /$DATA and free space") { ok=false }
+    for slot in [REPORTS,METRICS] {
+        let label=if slot==REPORTS { "reports" } else { "release metrics" }
+        if !diagnosis(Native.health(slot)==1,"$label database","restore from icebase backup after systemctl stop icebase") { ok=false }
+    }
+    if value_of(state,"domain")=="" { say("OK    nginx not required for loopback") }
+    else if !diagnosis(kind_of(SITE)==2 && action(TEST_SITE),"nginx site","nginx -t and icebase setup --yes") { ok=false }
+    let port=config.values.get_cloned("/port") ?? "8787"
+    let sent=provide { Settings.File(config.values) } { valid && probe_report(port) }
+    if !diagnosis(sent,"HTTP report inserted, read and rolled back","systemctl restart icebase.service and journalctl -u icebase.service") { ok=false }
+    if ok { 0 } else { 1 }
+}
+
+fn agent_config(state: str) -> str needs { Native } {
+    let domain=value_of(state,"domain")
+    let config=parse_settings(file_text(CONF,false) ?? "")
+    let port=config.values.get_cloned("/port") ?? "8787"
+    let url=if valid_domain(domain) { "https://$domain" } else { "http://127.0.0.1:$port" }
+    "[mcp_servers.icebase]\nurl = \"$url/mcp.php\"\nbearer_token_env_var = \"ICEBASE_MCP_TOKEN\"\n"
+}

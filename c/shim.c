@@ -170,3 +170,9 @@ int icebase_password(const char *plain, const char *hash) {
     sha256_clear((unsigned char *)out, sizeof out);
     return ok;
 }
+
+#include "host.h"
+#include "files.h"
+#include "process.h"
+#include "backup.h"
+#include "probe.h"

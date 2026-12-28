@@ -1,0 +1,120 @@
+namespace icebase
+
+const HELP: str = r#"Usage: icebase COMMAND
+  setup [--yes] [--dry-run] [--app "Name=package."]... [--kind server|desktop|android|native] [--domain HOST]
+        Install locally, or create an nginx site for HOST. Put --kind before its app.
+        Use --update to replace an installed program with this build.
+  serve [--config FILE]         Listen on loopback (default command)
+  check-config [--config FILE]  Validate settings
+  doctor                        Check installation and send a temporary report
+  password [--yes]              Replace admin password (generate with --yes)
+  token                         Generate a replacement MCP token
+  backup FILE                   Save both databases to a new private tar file
+  mcp-config                    Print agent configuration using an environment variable
+  uninstall [--purge]           Remove managed files. Purge also deletes databases.
+  help [COMMAND]                Show this guide
+"#
+
+struct Options {
+    command: str, root: str = "", domain: str = "", apps: str = "", dest: str = "",
+    yes: bool = false, dry: bool = false, purge: bool = false, update: bool = false
+}
+
+fn app_block(spec: str, kind: str) -> str {
+    let pair = split_first(spec,"=")
+    let name = pair.before
+    let packages = pair.after
+    let id = std.text.ascii_lower_str(name).replace(" ","-")
+    if !fits(name,32,"$WORD -") || name.trim()!=name || !spec.contains("=")
+        || (packages!="" && !fits(packages,2048,"$WORD.: $$")) { return "" }
+    let block = "\n[[app]]\nid = \"$id\"\nname = \"$name\"\nkind = \"$kind\"\n"
+    if packages!="" { block.push("packages = \"$packages\"\n") }
+    if parse_settings(block).error!="" { return "" }
+    block
+}
+
+fn options(args: Vec<str>, command: str) -> Option<Options> {
+    let o = Options { command: command.clone() }
+    let setup = command=="setup"
+    if !one(command,"setup uninstall password token doctor backup mcp-config") || args.len()>80 { return .None }
+    let i = 1u64
+    let kind = ""
+    while i<args.len() {
+        let k = args.get(i) ?? return .None
+        i+=1
+        if k=="--yes" && one(command,"setup password uninstall") { o.yes=true; continue }
+        if setup && k=="--dry-run" { o.dry=true; continue }
+        if setup && k=="--update" { o.update=true; continue }
+        if command=="uninstall" && k=="--purge" { o.purge=true; continue }
+        if command=="backup" && o.dest=="" && !k.starts_with("-") && k!="" {
+            o.dest=k.clone()
+            continue
+        }
+        let v = args.get(i) ?? return .None
+        i+=1
+        if v=="" || v.starts_with("-") || v.len()>4095 { return .None }
+        if k=="--root" && o.root=="" && v.starts_with("/") { o.root=v.clone() }
+        else if setup && k=="--domain" && o.domain=="" && valid_domain(v) { o.domain=v.clone() }
+        else if setup && k=="--kind" && kind=="" && setting_error("kind",v)=="" { kind=v.clone() }
+        else if setup && k=="--app" {
+            let block = app_block(v,if kind=="" { "server" } else { kind.clone() })
+            if block=="" { return .None }
+            o.apps.push(block)
+            kind=""
+        } else { return .None }
+    }
+    if kind!="" || (command=="backup" && o.dest=="") { return .None }
+    .Some(o)
+}
+
+fn screens(mut o: Options) -> bool needs { Native, std.sys.Stdio } {
+    if o.apps=="" {
+        loop {
+            let name = ask("Application name (Enter to keep settings or use defaults): ",false) ?? return false
+            if name=="" { break }
+            let kind = ask("Platform [server], desktop, android or native: ",false) ?? return false
+            let packages = ask("Package prefixes, separated by spaces: ",false) ?? return false
+            if kind=="" { kind="server" }
+            if setting_error("kind",kind)!="" { return false }
+            let block = app_block("$name=$packages",kind)
+            if block=="" || o.apps.len()>65536 { return false }
+            o.apps.push(block)
+        }
+    }
+    if o.domain=="" {
+        o.domain=ask("Domain for nginx (Enter for local or existing address): ",false) ?? return false
+    }
+    o.domain=="" || valid_domain(o.domain)
+}
+
+fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError } {
+    if one(command,"help --help -h") || (args.get(1) ?? "")=="--help" {
+        std.sys.Stdio.write_out(std.bytes.of_str(HELP))?
+        return 0
+    }
+    let o=options(args,command) ?? return fail_start("invalid command or options. Run icebase help")?
+    let lock=!o.dry && !one(command,"doctor mcp-config backup")
+    let ok=provide { std.mem.Arena } {
+        Native.root(std.ffi.CStr.from_str(o.root) ?? c"",flag(lock))
+    }
+    if ok!=1 { return fail_start("use a real directory and run as root after other installers finish")? }
+    let state=""
+    if kind_of(STATE)!=0 {
+        state=file_text(STATE,true) ?? ""
+        if state=="" && command!="doctor" { return fail_start("check owner and mode 0600 of /$STATE")? }
+    }
+    if command=="backup" {
+        let saved=provide { std.mem.Arena } { Native.backup(std.ffi.CStr.from_str(o.dest) ?? c"") }
+        if saved!=1 { return fail_start("choose a new file in a writable directory, check disk space and database access")? }
+        say("Backup complete (0600).")
+        return 0
+    }
+    if command=="uninstall" { return uninstall(state,o.purge) }
+    if command=="doctor" { return doctor(state) }
+    if command=="mcp-config" {
+        std.sys.Stdio.write_out(std.bytes.of_str(agent_config(state)))?
+        return 0
+    }
+    if one(command,"setup password token") { return install(mut o,state)? }
+    1
+}

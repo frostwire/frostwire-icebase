@@ -45,7 +45,7 @@ fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
     "$key$stack"
 }
 
-fn save(r: std.json.Value, now: i64) -> bool needs { Settings, Native, std.sys.Env } {
+fn save(r: std.json.Value, now: i64, probe: bool) -> bool needs { Settings, Native, std.sys.Env } {
     let fp = hash_hex(fingerprint_input(r), b"")
     if fp == "" || !database(REPORTS) || !exec(c"BEGIN IMMEDIATE") { return false }
     let id = string(r,"platform")
@@ -60,8 +60,12 @@ fn save(r: std.json.Value, now: i64) -> bool needs { Settings, Native, std.sys.E
           AND CAST(?4 AS INTEGER) > coalesce((SELECT max(CAST(app_build AS INTEGER))
             FROM reports WHERE issue_fingerprint=?1),-1)))
           THEN 'open' ELSE status END", [fp.clone(), status, at.clone(), build.clone(),build_order(id)])
-    finish(changed == 1 && run(c"INSERT INTO reports(issue_fingerprint,received_at,report_type,
+    let inserted = changed == 1 && run(c"INSERT INTO reports(issue_fingerprint,received_at,report_type,
         platform,app_version,app_build,os_family,payload_json)
         VALUES(?1,?2,?3,?4,?5,?6,icebase_os(?7),?8)",
-        [fp, at, string(r, "report_type"), string(r, "platform"), string(r, "app_version"), build, string(r, "os_name"), payload(r)]) == 1)
+        [fp, at, string(r, "report_type"), string(r, "platform"), string(r, "app_version"), build, string(r, "os_name"), payload(r)]) == 1
+    if !probe { return finish(inserted) }
+    let found = inserted && run(c"SELECT count(*) FROM reports WHERE id=last_insert_rowid() AND payload_json=?1",[payload(r)])==1
+    if !exec(c"ROLLBACK") { Native.discard(); return false }
+    found
 }

@@ -28,7 +28,8 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings
     let oversized = !presence && raw.len > 65536
     if oversized && req.header("Content-Length") is .Some(_) { return problem(413, "request_too_large") }
     if req.method() != .Post || (presence && !json) { return problem(405, "method_not_allowed") }
-    if !json { return problem(415, "unsupported_media_type") }
+    let probe = !presence && media=="application/vnd.icebase.probe+json" && (req.header("X-Icebase-Probe") ?? "")=="rollback"
+    if !json && !probe { return problem(415, "unsupported_media_type") }
     if oversized { return problem(413, "request_too_large") }
     let body = parse_body(raw, if presence { 3 } else { 7 })
     if has(body,"platform") && !product(string(body,"platform")) && Settings.get("","errors","specific")=="specific" {
@@ -39,7 +40,9 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings
         if heartbeat(body, now) { return http.Response.json(200, Accepted { accepted: true }) }
     } else {
         if !valid_report(body) { return problem(400, "invalid_report") }
-        if dropped(body) || save(body, now) { return http.Response.json(202, Accepted { accepted: true }) }
+        if probe {
+            if save(body,now,true) { return http.Response.text(200,"icebase-rolled-back") }
+        } else if dropped(body) || save(body, now,false) { return http.Response.json(202, Accepted { accepted: true }) }
     }
     problem(503, "temporarily_unavailable")
 }
@@ -69,6 +72,9 @@ pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, Native } {
         let args = std.os.args()
         let command = args.get(0) ?? ""
+        if (command!="" && !one(command,"serve check-config --config")) || (args.get(1) ?? "")=="--help" {
+            return manage(args,command)?
+        }
         let check = command=="check-config"
         let i = if check || command=="serve" { 1u64 } else { 0u64 }
         if args.len()!=i && (args.len()!=i+2 || (args.get(i) ?? "")!="--config") {

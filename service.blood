@@ -1,0 +1,97 @@
+namespace icebase
+
+const SERVICE: str = r#"[Unit]
+Description=Icebase report server
+After=network.target
+# Restarts are three seconds apart. A quick series of setup, password and token
+# commands must not lock the service out.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=icebase
+Group=icebase
+WorkingDirectory=/var/lib/icebase
+EnvironmentFile=/etc/icebase/icebase.env
+ExecStart=/usr/local/bin/icebase serve --config /etc/icebase/icebase.toml
+Restart=on-failure
+RestartSec=3
+MemoryMax=256M
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/icebase
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
+"#
+
+fn valid_domain(domain: str) -> bool {
+    if !domain.contains(".") || !fits(domain,253,"$LOWER$DIGITS.-") { return false }
+    for label in domain.split(".") {
+        if label=="" || label.len()>63 || label.starts_with("-") || label.ends_with("-") { return false }
+    }
+    !domain.starts_with(".") && !domain.ends_with(".") && !domain.contains("..") && !fits(domain,253,"$DIGITS.")
+}
+
+fn proxy(domain: str, port: str) -> str {
+    r#"map "$request_method:$uri" $icebase_login {
+    default "";
+    "POST:/admin.php" $binary_remote_addr;
+}
+limit_req_zone $icebase_login zone=icebase_login:1m rate=5r/m;
+
+server {
+    listen 80;
+    server_name DOMAIN;
+    client_max_body_size 128k;
+    access_log off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    location / {
+        if ($scheme != https) { return 403; }
+        limit_req zone=icebase_login burst=4 nodelay;
+        limit_req_status 429;
+        proxy_pass_request_headers off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Content-Type $content_type;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header Referer $http_referer;
+        proxy_set_header Sec-Fetch-Site $http_sec_fetch_site;
+        proxy_set_header Sec-Fetch-Mode $http_sec_fetch_mode;
+        proxy_set_header Sec-Fetch-Dest $http_sec_fetch_dest;
+        proxy_pass http://127.0.0.1:PORT;
+    }
+}
+"#.replace("DOMAIN",domain).replace("PORT",port)
+}
+
+// These indices select complete argument vectors in c/process.h.
+fn action(id: i32) -> bool needs { Native } { Native.action(id)==1 }
+const ADD_USER: i32 = 0
+const DEL_USER: i32 = 1
+const CHOWN: i32 = 2
+const RELOAD_UNITS: i32 = 3
+const ENABLE: i32 = 4
+const START: i32 = 5
+const RESTART: i32 = 6
+const STOP: i32 = 7
+const DISABLE: i32 = 8
+const ACTIVE: i32 = 9
+const TEST_SITE: i32 = 10
+const RELOAD_SITE: i32 = 11
+const ENABLED: i32 = 12
+const HAS_NGINX: i32 = 13
+const HAS_USER: i32 = 14
+const TERMINAL: i32 = 15

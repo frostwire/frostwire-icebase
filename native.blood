@@ -1,6 +1,18 @@
 namespace icebase
 
 extern service Native {
+    fn health(slot: i32) -> i32 = "icebase_health"
+    fn backup(dest: std.ffi.CStr) -> i32 = "icebase_backup"
+    fn ready(port: i32) -> i32 = "icebase_ready"
+    fn probe(port: i32, body: [u8]) -> i32 = "icebase_probe"
+    fn root(path: std.ffi.CStr, lock: i32) -> i32 = "icebase_root"
+    fn inspect(path: std.ffi.CStr, op: i32, mut out: [u8]) -> i32 = "icebase_inspect"
+    fn change(path: std.ffi.CStr, mode: i32, replace: i32, data: [u8]) -> i32 = "icebase_change"
+    fn complete(commit: i32) -> i32 = "icebase_complete"
+    fn empty_dir(path: std.ffi.CStr) -> i32 = "icebase_empty_dir"
+    fn action(id: i32) -> i32 = "icebase_action"
+    fn input(hide: i32, prompt: [u8], mut out: [u8]) -> i32 = "icebase_input"
+    fn bcrypt(plain: std.ffi.CStr, seed: [u8], mut out: [u8]) -> i32 = "icebase_bcrypt"
     fn available(dir: std.ffi.CStr) -> i32 = "icebase_available"
     fn select(slot: i32, dir: std.ffi.CStr) -> i32 = "icebase_select"
     fn discard() = "icebase_discard"
