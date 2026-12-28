@@ -18,10 +18,6 @@ fn metric(point: std.json.Value, kind: str, sessions: i64) -> Rate {
     }
 }
 
-fn percent(part: i64, total: i64, complement: bool) -> str {
-    decimal_percent(ratio(part,total,complement))
-}
-
 fn scaled_percent(r: Rate, tenths: bool) -> i64 {
     if r.total==0 { return 0 }
     let factor = if tenths { 1000i64 } else { 10000i64 }

@@ -98,7 +98,7 @@ fn reopen(query: [u8]) -> http.Response {
     if query.len > 8192 { return http.Response.empty(413) }
     let args = html(std.text.from_utf8_slice(query) ?? return http.Response.empty(400))
     let sep = if args == "" { "" } else { "&amp;" }
-    let url = "admin.php?$args${sep}via=link"
+    let url = "?$args${sep}via=link"
     page(200,"<!doctype html><title>Icebase Admin</title><meta http-equiv=\"refresh\" content=\"0; url=$url\"><a href=\"$url\">Open Icebase</a>")
 }
 

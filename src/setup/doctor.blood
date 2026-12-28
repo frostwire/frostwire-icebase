@@ -43,5 +43,5 @@ fn agent_config(state: str) -> str needs { Native } {
     let config=parse_settings(file_text(CONF,false) ?? "")
     let port=config.values.get_cloned("/port") ?? "8787"
     let url=if valid_domain(domain) { "https://$domain" } else { "http://127.0.0.1:$port" }
-    "[mcp_servers.icebase]\nurl = \"$url/mcp.php\"\nbearer_token_env_var = \"ICEBASE_MCP_TOKEN\"\n"
+    "[mcp_servers.icebase]\nurl = \"$url/mcp\"\nbearer_token_env_var = \"ICEBASE_MCP_TOKEN\"\n"
 }

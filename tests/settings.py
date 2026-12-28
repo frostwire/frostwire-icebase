@@ -170,7 +170,7 @@ def neutral_source():
     assert len(forbidden) >= 16
     # Icebase's own project page, in one place. It is not a setting of the example.
     support = "https://www.frostwire.com/give"
-    assert Path("commands.blood").read_text().count(support) == 1
+    assert Path("src/commands.blood").read_text().count(support) == 1
     for path in [*Path(".").rglob("*.blood"), *Path("c").glob("*.[ch]"), JAVA]:
         source = path.read_text().replace(support, "").lower()
         for word in forbidden:

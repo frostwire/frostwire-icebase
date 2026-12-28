@@ -3,7 +3,8 @@
 For Blood, `make gates` runs all 41 cases, listed in
 [the Makefile](../Makefile) plus separate unit and supplemental tests.
 The Blood launch command selects [the compatibility file](../examples/frostwire.toml).
-This inventory describes that configuration. [Settings](SETTINGS.md) describes
+This inventory describes that configuration and the original addresses. Icebase also answers
+at `/presence`, `/mcp` and `/admin`, and sends a browser from `/` to the dashboard. [Settings](SETTINGS.md) describes
 the neutral defaults and [implementation notes](INGESTION.md) cover server limits.
 
 Run from the checkout with Python 3.9 or later on a POSIX system.

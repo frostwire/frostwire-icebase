@@ -6,3 +6,7 @@ __pycache__/
 
 /client/.gradle/
 /client/build/
+
+# make run, and a server started by hand in the checkout
+/.run/
+/*.sqlite3*

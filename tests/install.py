@@ -143,7 +143,7 @@ def install():
     newtoken = run("token")[0].strip().split(": ")[1]
     assert newtoken != token and values(keys)["ICEBASE_PRESENCE_HASH_KEY_B64"] == heartbeat
     config = run("mcp-config")[0]
-    assert "https://icebase.example.com/mcp.php" in config
+    assert "https://icebase.example.com/mcp" in config
     for value in [password, token, newpass, newtoken, heartbeat]:
         assert value not in err+config
         for path, (_, raw) in files().items():

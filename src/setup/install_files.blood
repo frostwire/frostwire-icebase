@@ -64,7 +64,7 @@ fn owned(state: str, path: str) -> bool needs { Native } {
     digest!="" && digest==checksum(path,false)
 }
 
-fn ask(prompt: str, hide: bool) -> Option<str> needs { Native, std.sys.Stdio } {
+fn ask(prompt: str, hide: bool) -> Option<str> needs { Native } {
     let buf = Vec.filled<u8>(4096,0)
     let n = Native.input(flag(hide),std.bytes.of_str(prompt),mut buf.items.slice_mut(0,4096))
     if n<0 || n>=4096 { return .None }

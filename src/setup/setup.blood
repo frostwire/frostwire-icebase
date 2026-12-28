@@ -93,6 +93,7 @@ fn summary(p: Plan, config: str) -> bool needs { std.sys.Stdio } {
     true
 }
 
+@derive(Copy)
 struct Steps {
     user: bool = false, units: bool = false, enable: bool = false, start: bool = false,
     reload: bool = false, restart: bool = false, disable: bool = false
@@ -111,6 +112,11 @@ fn undo(s: Steps) -> bool needs { Native } {
     ok
 }
 
+fn content(path: str, p: Plan, config: str, env: str) -> str {
+    if path==SITE { proxy(p.domain,p.port) } else if path==UNIT { SERVICE.clone() }
+        else if path==CONF { config.clone() } else if path==ENVFILE { env.clone() } else { "" }
+}
+
 fn apply_install(p: Plan, config: str, env: str, mut s: Steps) -> str needs { Native } {
     let state=p.state.clone()
     if p.user {
@@ -126,8 +132,7 @@ fn apply_install(p: Plan, config: str, env: str, mut s: Steps) -> str needs { Na
     if one(DATA,p.dirs) && !action(CHOWN) { return "Check chown and /$DATA ownership." }
     for path in p.files.split(" ") {
         if path=="" { continue }
-        let text = if path==SITE { proxy(p.domain,p.port) } else if path==UNIT { SERVICE.clone() }
-            else if path==CONF { config.clone() } else if path==ENVFILE { env.clone() } else { "" }
+        let text = content(path,p,config,env)
         let mode = if path==BIN { 5 } else if path==ENVFILE { 4 } else { 3 }
         let replace=path!=SITE && kind_of(path)==2
         let managed=!replace || owned(state,path)
@@ -209,7 +214,7 @@ fn install(mut o: Options, state: str) -> u8 needs { Native, std.sys.Stdio, std.
     if transaction(error,steps)!=0 { return 1 }
     if o.command=="password" { say("Password replaced. Everyone has to sign in again.") }
     else if o.command=="token" { say("Token replaced. The old one no longer works.") }
-    else { say("Icebase installed. Sign in as admin at http://127.0.0.1:${p.port}/admin.php") }
+    else { say("Icebase installed. Sign in as admin at http://127.0.0.1:${p.port}/admin") }
     if one(SITE,p.files) { say("For HTTPS run certbot --nginx -d ${p.domain}") }
     std.sys.Stdio.write_out(std.bytes.of_str(display))?
     0

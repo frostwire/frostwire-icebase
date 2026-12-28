@@ -1,6 +1,6 @@
 namespace icebase
 
-fn history_link(pos: i64, enabled: bool, url: str, newer: bool) -> str {
+priv fn history_link(pos: i64, enabled: bool, url: str, newer: bool) -> str {
     let cls = if enabled { "" } else { "disabled" }
     let href = if enabled { "$url&report=$pos" } else { "#" }
     let label = if newer { "Newer" } else { "Older" }

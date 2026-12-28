@@ -10,8 +10,9 @@ The directory must already exist. Use the same persistent, randomly
 generated presence key across restarts. See [PARITY.md](PARITY.md) for
 the environment variable formats.
 
-The server handles `POST /`, `POST /presence.php` and `POST /mcp.php`.
-Open `/admin.php` for the dashboard. Leave
+The server handles `POST /`, `POST /presence` and `POST /mcp`.
+Open `/admin` for the dashboard. The addresses of the original server,
+`/presence.php`, `/mcp.php` and `/admin.php`, work the same. Leave
 `ICEBASE_CLOCK_FILE` unset outside tests. With the variable set, each
 request reads up to 32 bytes of Unix seconds from a regular file.
 Missing or invalid values fall back to the wall clock.
@@ -40,7 +41,7 @@ Use the JVM envelope with token releases, numeric OS and runtime versions
 or Other and optional decimal CPU string 1–65,536. Use an array of 1–64
 JVM frames with class up to 200 bytes, method up to 160 and integer line
 −2 through 2,147,483,647. Process stalls may have an empty stack.
-The [kind table](../server_reports.blood) lists required measurements.
+The [kind table](../src/ingest/server_reports.blood) lists required measurements.
 Duration is 1–86,400,000 ms, pool size and deadlocked thread counts
 1–1,000,000, queued tasks 1–2,147,483,647. Process stalls use the JVM GC
 trio. Text extras are excluded. Filter by `kind` in the inbox or MCP
@@ -72,7 +73,7 @@ at a time. Across sessions it allows five checks in a rolling four-second
 window measured on a monotonic clock. Excess attempts get the usual 401.
 This replaces the reference server's random sleep after failures. The limit is
 for everyone together, so somebody who keeps guessing can also keep you from
-signing in. Limit POSTs to `/admin.php` per address in the proxy.
+signing in. Limit POSTs to `/admin` and `/admin.php` per address in the proxy.
 
 Terminate HTTPS at the proxy. Set `ICEBASE_SECURE_COOKIES=1` there in the
 server environment, or have the proxy overwrite `X-Forwarded-Proto` with
@@ -114,14 +115,14 @@ before forwarding requests to the loopback listener.
 
 The four tools use shared application code.
 
-- [Issue queries](../issue_queries.blood) return page totals, viewed counts,
+- [Issue queries](../src/store/issue_queries.blood) return page totals, viewed counts,
   build and OS breakdowns and the oldest report for titles. The report
-  offset is newest first. [Copy text](../report_copy.blood) leaves unread
+  offset is newest first. [Copy text](../src/mcp/report_copy.blood) leaves unread
   state untouched. Status changes resolve the batch before writing.
-- [Release queries](../release_queries.blood) return unrounded counts
+- [Release queries](../src/store/release_queries.blood) return unrounded counts
   for every series, including empty points, window totals and yesterday's
   comparison point. A temporary view shares distinct counts with settlement.
-  [MCP formatting](../metrics_output.blood) rounds percentages at output.
+  [MCP formatting](../src/mcp/metrics_output.blood) rounds percentages at output.
 
 The input decoder limits MCP envelopes, params and argument maps to 64
 entries each. A query can return up to 1,024 rows, 1 MiB per row and

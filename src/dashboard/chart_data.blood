@@ -39,7 +39,7 @@ fn grouped_count(n: i64) -> str {
     let out = ""
     for i in 0..s.len() {
         if i>0 && (s.len()-i)%3==0 { out.push(",") }
-        out.push_byte(s.byte(i))
+        out.push_byte(s.byte(i) & 127)
     }
     out
 }

@@ -33,7 +33,7 @@ fn chosen_event(args: std.json.Value, platform: str) -> str needs { Settings } {
 fn filters_url(platform: str, status: str, build: str, os: str, kind: str) -> str needs { Settings } {
     let tail = if os == "" { "" } else { "&os=$os" }
     if kind!="" { tail.push("&kind=$kind") }
-    "admin.php?${product_param(platform)}status=$status&build=$build$tail"
+    "?${product_param(platform)}status=$status&build=$build$tail"
 }
 
 fn after_change(platform: str, params: std.json.Value) -> str needs { Settings } {
@@ -47,7 +47,7 @@ fn after_change(platform: str, params: std.json.Value) -> str needs { Settings }
     }
     let kind = chosen_event(params,platform)
     if kind!="" { query.push("&kind=$kind") }
-    "admin.php?$query"
+    "?$query"
 }
 
 fn full_id(fp: str) -> bool { fp.len() == 64 && prefix_ok(fp) }

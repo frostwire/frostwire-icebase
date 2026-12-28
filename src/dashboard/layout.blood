@@ -25,7 +25,7 @@ fn login_page(csrf: str, denied: bool) -> http.Response needs { Settings } {
     let error = if denied { notice("Wrong username or password.") } else { "" }
     let body = "$HEAD<body class=\"login-page\">
 <main class=\"login-shell\">
-    <form class=\"panel login-form\" method=\"post\" action=\"admin.php\">
+    <form class=\"panel login-form\" method=\"post\" action=\"?\">
         <span class=\"eyebrow\">${html(site())}</span>
         <h1>Sign in</h1>
         $error        <input type=\"hidden\" name=\"action\" value=\"login\">
@@ -74,7 +74,7 @@ fn controls(d: Desk) -> str needs { Settings } {
         os.push("</select></label>")
     }
     out.push("                $all
-        <form class=\"build-filter\" method=\"post\" action=\"admin.php\">
+        <form class=\"build-filter\" method=\"post\" action=\"?\">
             <input type=\"hidden\" name=\"action\" value=\"select_build\">
             <input type=\"hidden\" name=\"product\" value=\"$platform\">
             ${csrf_field(d.csrf)}
@@ -147,13 +147,13 @@ fn desk_html(d: Desk, rows: std.json.Value, short: i64, long: i64, error: str, c
 <header class=\"topbar\">
     <div><span class=\"eyebrow\">${html(site())}</span><h1>Diagnostics desk</h1></div>
     <div class=\"live-presence\"><span><strong>$short</strong> active / 5 min</span><span><strong>$long</strong> active / 30 min</span></div>
-    <div class=\"topbar-actions\"><span class=\"privacy-note\">Anonymous reports only</span><form class=\"signout-form\" method=\"post\" action=\"admin.php\"><input type=\"hidden\" name=\"action\" value=\"logout\">${csrf_field(d.csrf)}<button type=\"submit\">Sign out</button></form></div>
+    <div class=\"topbar-actions\"><span class=\"privacy-note\">Anonymous reports only</span><form class=\"signout-form\" method=\"post\" action=\"?\"><input type=\"hidden\" name=\"action\" value=\"logout\">${csrf_field(d.csrf)}<button type=\"submit\">Sign out</button></form></div>
 </header>
 <main class=\"shell\">
         ${notice(error)}    <nav class=\"filters product-tabs\" aria-label=\"Product\">
 "
     for key in d.tabs.split(" ") {
-        let link = tab(key==d.filter.platform,"admin.php?product=$key",product_name(key))
+        let link = tab(key==d.filter.platform,"?product=$key",product_name(key))
         out.push("                    $link\n")
     }
     out.push("            </nav>

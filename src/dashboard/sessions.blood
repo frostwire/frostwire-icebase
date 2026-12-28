@@ -95,7 +95,7 @@ fn authenticate(v: Visit) -> http.Response needs { Settings, Native, std.sys.Env
         } else if token != "" { extra = cookie(REMEMBER,"",v.now,0,v.secure) }
     }
     if s.id == "" { return unavailable() }
-    let response = if bounce || (s.signed && v.post && action=="login") { redirect(303,"admin.php") }
+    let response = if bounce || (s.signed && v.post && action=="login") { redirect(303,"?") }
         else if s.signed { dashboard(v,s.csrf,valid && !s.fresh) }
         else { login_page(s.csrf,denied) }
     if s.fresh { response = response.with_added_header("Set-Cookie",cookie("PHPSESSID",s.id,v.now,-1,v.secure)) }

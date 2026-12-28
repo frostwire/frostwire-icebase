@@ -44,7 +44,7 @@ fn wait_label(cls: str, method: str) -> (u64, str) {
     (std.u64.MAX, "")
 }
 
-fn priority(cls: str, method: str, strict: bool, packages: str, reporters: str, legacy: bool) -> u8 {
+priv fn priority(cls: str, method: str, strict: bool, packages: str, reporters: str, legacy: bool) -> u8 {
     if method.starts_with("access$$") || prefixed(cls,reporters) { return 0 }
     if prefixed(cls, packages) { return 4 }
     if !legacy && !prefixed(cls,"java. javax. sun. jdk. com.sun. jakarta. org.springframework. org.apache.catalina. org.apache.tomcat. org.eclipse.jetty. io.netty. io.vertx. io.undertow. io.quarkus. io.micronaut. reactor. org.jboss. org.apache.coyote. org.glassfish. android. androidx.") { return 3 }

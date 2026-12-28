@@ -19,7 +19,7 @@ The vendored SHA-256 is adapted from Brad Conte's public-domain implementation,
 provided without warranty. Local changes include an unsigned shift for the high
 byte, a size-based update loop and clearing the schedule and context. The local
 HMAC wrapper is MIT licensed under [LICENSE](LICENSE). The same sources build
-on both platforms. [Tests](crypto_tests.blood) cover [NIST SHA-256 examples](https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA256.pdf)
+on both platforms. [Tests](tests/crypto_tests.blood) cover [NIST SHA-256 examples](https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA256.pdf)
 and [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231.html) cases 1, 2, 6 and 7.
 
 The macOS and Linux builds compile the same Openwall C implementation.
@@ -27,10 +27,10 @@ The upstream archive SHA-256 is
 `83fa01fca6996fe8d882b7f8e9ba0305a5664936100b01481ea3c6a8ce8d72fd`.
 Only `crypt_blowfish.c` and `crypt_blowfish.h` are needed. Their opening
 comments are preserved in NOTICE. The implementation is unchanged.
-[Password tests](crypto_tests.blood) include vectors from the archive's
+[Password tests](tests/crypto_tests.blood) include vectors from the archive's
 `wrapper.c`. The shim accepts bcrypt variants 2a, 2b and 2y at costs 4–12.
 
-The [embedded stylesheet and JavaScript](assets.blood) are FrostWire's
+The [embedded stylesheet and JavaScript](src/dashboard/assets.blood) are FrostWire's
 dashboard assets. They use no third-party scripts, fonts or images.
 
 See [the build instructions](docs/INGESTION.md#static-linux-builds) for sysroots.

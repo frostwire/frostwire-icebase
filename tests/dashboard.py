@@ -43,7 +43,7 @@ with server(args, keys, 'boundaries') as c:
         # A link from another site loads itself again, this time with the cookies.
         link = c.request(path+'?issue='+fp+"&x='b", method='GET',
                          headers=dict(headers, Cookie=SESSION+'='+signed)).decode()
-        contains(link, 'url=admin.php?issue='+fp+'&amp;x=&#039;b&amp;via=link')
+        contains(link, 'url=?issue='+fp+'&amp;x=&#039;b&amp;via=link')
         equal('Set-Cookie' in c.headers, False)
         c.request(path, b'action=logout', 403, media='application/x-www-form-urlencoded',
                   headers=dict(headers, Cookie=SESSION+'='+signed))

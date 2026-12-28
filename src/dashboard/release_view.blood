@@ -15,7 +15,7 @@ fn release_html(metrics: std.json.Value, platform: str, span: str, requests: std
         <div><span class=\"eyebrow\">$name</span><h2 id=\"release-metrics-title\">Release metrics</h2></div>
         <nav class=\"filters release-range\" aria-label=\"Release metrics range\">"
     for key in std.text.split(RANGES," ") {
-        out.push(tab(key==span,"admin.php?${product_param(platform)}metrics=$key",range_name(key)))
+        out.push(tab(key==span,"?${product_param(platform)}metrics=$key",range_name(key)))
     }
     out.push("</nav>\n    </div>\n    ")
     for row in elements(requests).view_of() {

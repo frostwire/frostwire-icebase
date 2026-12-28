@@ -45,6 +45,7 @@ fn valid_domain(domain: str) -> bool {
 fn proxy(domain: str, port: str) -> str {
     r#"map "$request_method:$uri" $icebase_login {
     default "";
+    "POST:/admin" $binary_remote_addr;
     "POST:/admin.php" $binary_remote_addr;
 }
 limit_req_zone $icebase_login zone=icebase_login:1m rate=5r/m;

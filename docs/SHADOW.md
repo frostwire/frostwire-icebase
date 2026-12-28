@@ -9,7 +9,7 @@ whether to switch. A successful database comparison covers only stored data.
 
 1. Check that both implementations speak the same [protocol](PARITY.md),
    use the same application IDs, grouping rules, build order and drop filters,
-   and support the [SQLite schema](../schema.blood). Configure the same
+   and support the [SQLite schema](../src/store/schema.blood). Configure the same
    persistent presence key securely on both. Synchronize their clocks.
 2. Prepare a separate service account, private writable data directory and
    loopback listener for the shadow. Set its own memory limit, for example

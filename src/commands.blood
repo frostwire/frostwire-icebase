@@ -72,7 +72,7 @@ fn options(args: Vec<str>, command: str) -> Option<Options> {
     .Some(o)
 }
 
-fn screens(mut o: Options) -> bool needs { Native, std.sys.Stdio } {
+fn screens(mut o: Options) -> bool needs { Native } {
     if o.apps=="" {
         loop {
             let name = ask("Application name (Enter to keep settings or use defaults): ",false) ?? return false

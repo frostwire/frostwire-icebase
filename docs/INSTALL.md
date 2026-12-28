@@ -106,7 +106,7 @@ Expect OK on each line. Doctor checks the settings, credentials, service,
 free space, databases and optional site. It posts a temporary crash report
 over loopback. The server reads it back and rolls back the transaction.
 
-Open `http://127.0.0.1:8787/admin.php` on the server and sign in as
+Open `http://127.0.0.1:8787/admin` on the server and sign in as
 `admin`. From another computer you can use an SSH tunnel instead.
 
 ```sh
@@ -148,7 +148,7 @@ in nginx yourself. Check the result.
 
 ```sh
 nginx -t && systemctl reload nginx
-curl -fsS -o /dev/null -w '%{http_code}\n' https://icebase.example.com/admin.php
+curl -fsS -o /dev/null -w '%{http_code}\n' https://icebase.example.com/admin
 ```
 
 Expect a successful test and HTTP 200. The site sets HSTS, limits bodies
@@ -158,7 +158,7 @@ addresses. Keep those rules if you use your own proxy. Check the upstream
 port after any port change. Setup never rewrites an existing site.
 
 Send [JSON reports and heartbeats](INGESTION.md) using your app id in
-`platform`. Reports go to `/` and heartbeats to `/presence.php`. Expect
+`platform`. Reports go to `/` and heartbeats to `/presence`. Expect
 202 and 200 respectively.
 
 ## Change settings or credentials
