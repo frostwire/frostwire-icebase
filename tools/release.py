@@ -5,7 +5,7 @@ Without GO=1 it only says what is done and what is left. Every step looks at the
 so a release that stopped half way is finished by running the same command again. The first step that
 others can see asks to type the tag.
 
-Before: set the version in package.blood and in the two guides, write releases/VERSION.md (first line
+Before: date the first section of changelog.txt, set the version in package.blood and in the guides, write releases/VERSION.md (first line
 `# Icebase VERSION: headline`; it becomes the GitHub release and the blog post), push, wait for CI.
 
 The programs are the ones CI built and tested for this commit. Publishing the jars is what puts the
@@ -72,6 +72,13 @@ def notes(text, version):
     return title[2:], body.strip() + "\n"
 
 
+def dated(changelog, version):
+    """Stops unless the changelog begins with `VERSION YYYY-MM-DD` and says something about it."""
+    first, _, rest = changelog.partition("\n")
+    require(re.fullmatch(re.escape(version) + r" \d{4}-\d{2}-\d{2}", first), f"changelog.txt must begin with `{version} YYYY-MM-DD`, not {first!r}")
+    require(re.match(r"\s*- \S", rest), f"changelog.txt says nothing about {version}")
+
+
 def package_version(text):
     return re.search(r'^    version: "([^"]+)"', text, re.M).group(1)
 
@@ -129,6 +136,7 @@ class Release:
         read = lambda name: (ROOT / name).read_text()
         found = package_version(read("package.blood"))
         require(found == self.version, f"package.blood says {found}")
+        dated(read("changelog.txt"), self.version)
         old = stale({name: read(name) for name in ("docs/JAVA.md", "docs/ANDROID.md", "docs/DESIGN.md")}, self.version)
         require(not old, f"Another version in {', '.join(old)}")
         require("https://example.com" not in read("install.sh"), "install.sh still has the placeholder address")

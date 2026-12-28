@@ -1,0 +1,34 @@
+1.2.0 UNRELEASED
+
+  - The first release of the server: one static program of about 3 MB for Linux on x86_64 and aarch64, with SQLite
+    inside. It takes crash and freeze reports and heartbeats, groups them into issues, and shows them on a dashboard
+  - Install it with one command: setup asks a few questions, or none with --yes. It comes with doctor, backup and
+    uninstall, a systemd service and, for a domain, an nginx site
+  - An MCP server lets coding agents list, read and close issues and compare releases
+  - Register any application in one settings file: desktop, server, Android or native, with its packages and extra fields
+  - Try it next to a server that is already running: icebase compare says whether both stored the same, and
+    icebase copy-status carries over the issues that were closed
+  - One version number for the server and the Java library. make release publishes the programs, the jars, the
+    downloads page and the blog post
+
+1.1.0 2026-12-28
+
+  Java library only.
+
+  - The library is in FrostWire's Maven repository: https://dl.frostwire.com/maven
+  - New Android adapter, icebase-android, for API 26 and later: crashes, freezes (ANRs) with the stack of the main
+    thread, the other ways Android ends an app, and sessions counted only while the app is in use. Not yet used in a
+    released application
+  - Applications with their own freeze detector can report to Icebase with reportStall
+  - reportNow saves a fatal failure before the process ends, and the next start sends it
+  - Extra details from a supplier, checked against the types that the server knows
+  - Out of memory reports say which memory ran out, and a missing class is named
+  - tag marks the reports of development builds
+
+1.0.0 2026-12-27
+
+  Java library only, not published.
+
+  - Crashes and Swing freezes in one small jar without dependencies, for Java 8 and later, also as an agent
+  - Servers: stuck requests, blocked event loops, exhausted pools and deadlocks, with Spring Boot 2.7 to 4 and
+    plain servlets

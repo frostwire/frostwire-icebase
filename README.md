@@ -93,6 +93,6 @@ For other clients see the
 
 [Installation, HTTPS and backups](docs/INSTALL.md) ·
 [Server and MCP](docs/INGESTION.md) · [Shadow and compare](docs/SHADOW.md) · [Design](docs/DESIGN.md) ·
-[Dependencies](DEPENDENCIES.md) · [For coding agents](AGENTS.md) · [MIT license](LICENSE)
+[Changelog](changelog.txt) · [Dependencies](DEPENDENCIES.md) · [For coding agents](AGENTS.md) · [MIT license](LICENSE)
 
 Firebase and Crashlytics are trademarks of Google. Icebase is not affiliated with Google.

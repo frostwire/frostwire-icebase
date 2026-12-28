@@ -23,6 +23,10 @@ assert release.notes(f"# Icebase 1.2.0: Faster\n\n{body}", "1.2.0")[0] == "Iceba
 for bad in (f"# Icebase 1.1.0: Old\n{body}", f"Icebase 1.2.0: x\n{body}", "# Icebase 1.2.0: Short\nx", f"# Icebase 1.2.0: A\nTODO {body}"):
     assert stops(release.notes, bad, "1.2.0"), bad
 
+release.dated("1.2.0 2027-01-07\n\n  - New\n\n1.1.0 2026-12-28\n", "1.2.0")
+for bad in ("1.2.0 UNRELEASED\n\n  - New\n", "1.1.0 2026-12-28\n\n  - Old\n", "1.2.0 2027-01-07\n\n1.1.0 2026-12-28\n\n  - Old\n", ""):
+    assert stops(release.dated, bad, "1.2.0"), bad
+
 version = release.package_version((ROOT / "package.blood").read_text())
 guides = {name: (ROOT / name).read_text() for name in ("docs/JAVA.md", "docs/ANDROID.md", "docs/DESIGN.md")}
 assert release.stale(guides, version) == [], "the guides name another version than package.blood"

@@ -23,5 +23,6 @@ The compiler has its own manual: `blood guide`.
 5. Applications in the field can't be changed: `POST /`, `/presence.php` and `/mcp.php` keep working.
 6. Words that belong to FrostWire live in `examples/frostwire.toml`, never in the source.
 7. A new dependency needs a line in `DEPENDENCIES.md`. The project is MIT: don't copy from GPL code.
-8. The README says what works today, not what is planned.
-9. Never tag or publish unasked. The repository is public: no server names, paths, keys or real reports.
+8. What users notice gets a line in the UNRELEASED section of `changelog.txt`, most important first.
+9. The README says what works today, not what is planned.
+10. Never tag or publish unasked. The repository is public: no server names, paths, keys or real reports.
