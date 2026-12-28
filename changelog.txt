@@ -1,9 +1,12 @@
 1.2.0 UNRELEASED
 
-  - The first release of the server: one static program of about 3 MB for Linux on x86_64 and aarch64, with SQLite
-    inside. It takes crash and freeze reports and heartbeats, groups them into issues, and shows them on a dashboard
-  - Install it with one command: setup asks a few questions, or none with --yes. It comes with doctor, backup and
-    uninstall, a systemd service and, for a domain, an nginx site
+  - The first release of the server: one program of about 3 MB, with SQLite inside, for Linux on x86_64 and aarch64,
+    macOS on Apple Silicon and Intel, and Windows on x86_64. It takes crash and freeze reports and heartbeats, groups
+    them into issues, and shows them on a dashboard
+  - icebase run starts a server from one folder, on any of them, without root or settings. The first start makes the
+    password
+  - Install it on a Linux server with one command: setup asks a few questions, or none with --yes. It comes with
+    doctor, backup and uninstall, a systemd service and, for a domain, an nginx site
   - An MCP server lets coding agents list, read and close issues and compare releases
   - Register any application in one settings file: desktop, server, Android or native, with its packages and extra fields
   - Try it next to a server that is already running: icebase compare says whether both stored the same, and

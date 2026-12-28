@@ -1,6 +1,6 @@
 # Makefile of Icebase. `make` lists the targets. `make gates` is what CI runs, and every CI step is
 # one of these targets, so nobody has to remember the long compiler lines.
-.PHONY: help build run check lint test parity e2e gates fetch version linux linux-x86_64 linux-aarch64 \
+.PHONY: help build run check lint test parity e2e gates fetch version linux linux-x86_64 linux-aarch64 macos macos-arm64 macos-x86_64 windows \
 	client client-test client-smoke client-publish release release-test
 
 default: help
@@ -20,7 +20,7 @@ CASE ?= transport java stacks combinations groups cli dropped rollback busy hear
 	arguments changes listing short_bearer long_bearer copies \
 	live charts settlement assets signin remember filters actions escaping disabled misconfigured unavailable
 # Icebase's own behaviour, against the built program: tests/NAME.py. E2E=install runs only that.
-E2E ?= addresses ingestion compare mcp_limits dashboard settings server restart support install
+E2E ?= addresses ingestion compare mcp_limits dashboard settings server restart run support install
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Build and run
@@ -31,12 +31,19 @@ help: ## List the targets
 
 build: icebase ## Release build for this computer: ./icebase
 
+# PREBUILT=1 tests the ./icebase that is there, on a computer without the compiler.
+ifdef PREBUILT
+icebase:
+	@test -x $@
+else
 icebase: $(SOURCES) | version
 	$(BLOOD) build icebase.main --release --frozen -o $@
 	@touch $@
+endif
 
-run: build ## Start a local server with a dashboard sign-in (PORT=8787, data and password in .run/)
-	@tools/run-local.sh $(PORT)
+run: build ## Start a local server (PORT=8787). The first start prints the sign-in, .run/server/ keeps it all
+	@mkdir -p .run
+	@ICEBASE_PORT=$(PORT) ./icebase run .run/server
 
 fetch: ## Download the packages named in package.lock (once per checkout)
 	$(BLOOD) pkg fetch
@@ -91,6 +98,14 @@ linux-x86_64 linux-aarch64: linux-%: version
 	if test -d "$$root/musl-$*"; then root="$$root/musl-$*"; fi; \
 	BLOOD_CPU=generic BLOOD_MUSL_SYSROOT="$$root" $(BLOOD) build icebase.main --release --frozen \
 	    --target $*-linux-musl -o icebase-linux-$*
+
+macos: macos-arm64 macos-x86_64 ## Both programs for macOS 15 and later (on a Mac)
+
+macos-arm64 macos-x86_64: macos-%: version
+	BLOOD_CPU=generic $(BLOOD) build icebase.main --release --frozen --target $(if $(filter arm64,$*),macos-arm64,macos-x64) -o icebase-macos-$*
+
+windows: version ## The program for Windows on x86_64 (on Windows, with Visual Studio's C++ tools and Clang)
+	BLOOD_CPU=x86-64 $(BLOOD) build icebase.main --release --frozen -o icebase-windows-x86_64.exe
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Java library

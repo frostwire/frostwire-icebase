@@ -1,6 +1,7 @@
 namespace icebase
 
 extern service Native {
+    fn system() -> i32 = "icebase_system"
     fn shadow(old: std.ffi.CStr, target: std.ffi.CStr, since: std.ffi.CStr, until: std.ffi.CStr, mode: i32) -> i32 = "icebase_shadow"
     fn health(slot: i32) -> i32 = "icebase_health"
     fn backup(dest: std.ffi.CStr) -> i32 = "icebase_backup"

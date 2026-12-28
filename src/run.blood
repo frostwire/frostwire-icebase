@@ -1,0 +1,66 @@
+namespace icebase
+
+// A server from one folder, for trying Icebase and for computers without systemd. Everything it
+// needs is made there on the first start: the sign-in, the heartbeat key and both databases.
+
+// What the installed service gets from /etc/icebase/icebase.env comes from the folder here.
+layer FolderEnv(folder: str, secrets: str, clock: Option<str>): std.sys.Env {
+    fn var(name: str) -> Option<str> {
+        if name == "ICEBASE_DATA_DIR" { return .Some(folder.clone()) }
+        if name == "ICEBASE_CLOCK_FILE" { return clock.clone() }
+        let value = value_of(secrets,name)
+        if value == "" { .None } else { .Some(value) }
+    }
+    fn var_bytes(_name: str) -> Option<std.bytes.Bytes> { .None }
+    fn vars_bytes() -> Vec<std.sys.EnvEntryBytes> { [] }
+    fn arg(_i: u64) -> Option<str> { .None }
+    fn arg_bytes(_i: u64) -> Option<std.bytes.Bytes> { .None }
+    fn hostname() -> str { "localhost" }
+}
+
+fn written(file: std.os.Fd, text: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.write_all(file,std.bytes.of_str(text))?
+        std.sys.Fs.sync(file,.Stable)?
+        return true
+    } catch { std.sys.IoError { .. } => return false }
+}
+
+fn new_secrets(path: str) -> Option<Credentials> needs { std.sys.Fs, std.sys.Random, Native } {
+    let made = credentials("","setup","") ?? return .None
+    try {
+        let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path),.CreateNew,384)?
+        let kept = written(file,made.env)
+        std.sys.Fs.close(move file)?
+        if !kept { return .None }
+    } catch { std.sys.IoError { .. } => return .None }
+    .Some(made)
+}
+
+fn run_folder(folder: str) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError, http.RouteConflict } {
+    let file = "$folder/icebase.env"
+    let config = read_settings("$folder/icebase.toml",true)
+    if config.error != "" { return fail_start(config.error)? }
+    try {
+        if !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder,448)? }
+    } catch { std.sys.IoError { kind, .. } => return fail_start("$folder: ${kind.message()}")? }
+    let secrets = ""
+    let display = ""
+    try { secrets = std.sys.Fs.read_regular_bounded(file,65536)?.to_str() ?? "" }
+    catch { std.sys.IoError { kind, .. } => {
+        if kind is .NotFound {
+            let made = new_secrets(file) ?? return fail_start("$file: can't write it")?
+            secrets = made.env
+            display = made.display
+        }
+    } }
+    if !valid_env(secrets) { return fail_start("$file: not readable or damaged. Delete it to get a new password")? }
+    let port = chosen_port(config.values)
+    if port == 0 { return fail_start(BAD_PORT)? }
+    if display != "" {
+        say("User: admin\n${display}Shown only this once. To get new ones, delete $file")
+    }
+    say("Dashboard: http://127.0.0.1:$port/admin")
+    let clock = std.sys.Env.var("ICEBASE_CLOCK_FILE")
+    provide { FolderEnv(folder.clone(),secrets,clock) } { listen(config.values,port)? }
+}

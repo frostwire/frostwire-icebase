@@ -1,8 +1,10 @@
 namespace icebase
 
 const HELP: str = r#"Usage: icebase COMMAND
+  run [FOLDER]                  Start a server that keeps everything in FOLDER (icebase-data). For
+                                trying it, and for macOS and Windows. Ctrl+C stops it
   setup [--yes] [--dry-run] [--app "Name=package."]... [--kind server|desktop|android|native] [--domain HOST]
-        Install locally, or create an nginx site for HOST. Put --kind before its app.
+        Linux: install as a service, or create an nginx site for HOST. Put --kind before its app.
         Use --update to replace an installed program with this build.
   serve [--config FILE]         Listen on loopback (default command)
   check-config [--config FILE]  Validate settings
@@ -97,8 +99,13 @@ fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Stdio, std
         std.sys.Stdio.write_out(std.bytes.of_str("$HELP\n$SUPPORT\n"))?
         return 0
     }
+    let system=Native.system()
+    if system==2 && one(command,"compare copy-status backup") { return fail_start("$command needs Linux or macOS")? }
     if one(command,"compare copy-status") { return shadow_command(args,command=="copy-status") }
     let o=options(args,command) ?? return fail_start("invalid command or options. Run icebase help")?
+    if system!=0 && o.root=="" && !one(command,"backup") {
+        return fail_start("$command needs a Linux server with systemd. Here, use icebase run")?
+    }
     let lock=!o.dry && !one(command,"doctor mcp-config backup")
     let ok=provide { std.mem.Arena } {
         Native.root(std.ffi.CStr.from_str(o.root) ?? c"",flag(lock))

@@ -62,10 +62,94 @@ jobs:
         run: make client-smoke SMOKE_JDK="$JAVA_HOME_8_X64"
       # tools/release.py publishes these files, so a release is what was tested here.
       - name: Keep the tested program
-        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: icebase-linux-${{ matrix.arch }}
           path: icebase-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 30
+
+  macos:
+    name: macos
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-macos-arm64.tar.gz
+          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$HOME/.local/share/blood/0.0.25"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP"
+          cp -R "$(dirname "$(find "$RUNNER_TEMP" -type f -name blood | head -1)")/." "$HOME/.local/share/blood/0.0.25/"
+          "$HOME/.local/share/blood/0.0.25/blood" pkg fetch
+      - name: Build both programs
+        run: |
+          make macos
+          cp icebase-macos-arm64 icebase
+      - name: Unit tests, parity and end to end on Apple Silicon
+        run: make test parity e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icebase-macos-arm64
+          path: icebase-macos-arm64
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icebase-macos-x86_64
+          path: icebase-macos-x86_64
+          if-no-files-found: error
+          retention-days: 30
+
+  # There is no Blood for Intel Macs, so this one only tests what the job above built.
+  macos-intel:
+    name: macos-x86_64
+    needs: macos
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: icebase-macos-x86_64
+      - name: Parity and end to end on Intel
+        run: |
+          mv icebase-macos-x86_64 icebase
+          chmod +x icebase
+          make parity e2e PREBUILT=1
+
+  windows:
+    name: windows-x86_64
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.25
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o blood.zip https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip
+          echo "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914  blood.zip" | sha256sum -c -
+          7z x -y -oblood blood.zip >/dev/null
+          echo "BLOOD=$(cygpath -m "$(find "$PWD/blood" -name blood.exe | head -1)")" >> "$GITHUB_ENV"
+      - name: Build the program
+        run: |
+          "$BLOOD" pkg fetch
+          make windows
+      - name: Run it
+        run: python tests/run.py icebase-windows-x86_64.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icebase-windows-x86_64.exe
+          path: icebase-windows-x86_64.exe
           if-no-files-found: error
           retention-days: 30

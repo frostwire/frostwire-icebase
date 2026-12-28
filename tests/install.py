@@ -312,22 +312,33 @@ with tempfile.TemporaryDirectory() as folder:
     assert unit.exists() and site.exists() and (root/"active").exists() and (root/"enabled").exists()
     run("uninstall","--purge")
     assert not any(p.exists() for p in (data,conf,keys,unit,root/"account"))
-# install.sh with a pretended download: it runs the program of this computer, and never a damaged one.
-with tempfile.TemporaryDirectory() as folder:
-    tools = Path(folder)
-    program = b'#!/bin/sh\necho "ran $*"\n'
-    (tools/"icebase-linux-aarch64").write_bytes(program)
-    (tools/"icebase-linux-aarch64.sha256").write_text(hashlib.sha256(program).hexdigest()+"  icebase-linux-aarch64\n")
-    for name, script in {"uname": "echo aarch64", "curl": 'cp "$FILES/${2##*/}" "$4"',
-            "sha256sum": """read -r want file; test "$want" = "$("$PYTHON" -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$file")\""""}.items():
-        (tools/name).write_text("#!/bin/sh\n"+script+"\n")
-        (tools/name).chmod(0o755)
-    def download():
-        return subprocess.run(["/bin/sh","install.sh","--yes"],env={"PATH":f"{folder}:/usr/bin:/bin","FILES":folder,"PYTHON":sys.executable},
-            capture_output=True,text=True,start_new_session=True)
-    done = download()
-    assert done.returncode==0 and done.stdout=="ran setup --yes\n", done
-    (tools/"icebase-linux-aarch64").write_bytes(program+b"#")
-    done = download()
-    assert done.returncode and "ran" not in done.stdout, done
+# install.sh with a pretended download: it takes the program of this computer, and never a damaged one.
+for system, machine, name in (("Linux","x86_64","linux-x86_64"),("Linux","aarch64","linux-aarch64"),
+                              ("Darwin","arm64","macos-arm64"),("Darwin","x86_64","macos-x86_64")):
+    with tempfile.TemporaryDirectory() as folder:
+        tools = Path(folder)
+        program = tools/"icebase"
+        program.write_text('#!/bin/sh\necho "ran $*"\n')
+        archive = tools/f"icebase-{name}.tar.gz"
+        with tarfile.open(archive,"w:gz") as tar: tar.add(program,"icebase")
+        line = f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+        (tools/"SHA256SUMS.txt").write_text(f"{'0'*64}  other-{archive.name}\n"+line)
+        check = """import hashlib,sys;want,name=open(sys.argv[1]).read().split();sys.exit(want!=hashlib.sha256(open(name,"rb").read()).hexdigest())"""
+        for tool, script in {"uname": f'test "$1" = -m && echo {machine} || echo {system}', "curl": 'cp "$FILES/${2##*/}" "$4"',
+                "sha256sum": f"""exec "$PYTHON" -c '{check}' "$2\"""", "shasum": f"""exec "$PYTHON" -c '{check}' "$4\""""}.items():
+            (tools/tool).write_text("#!/bin/sh\n"+script+"\n")
+            (tools/tool).chmod(0o755)
+        def download():
+            return subprocess.run(["/bin/sh","install.sh","--yes"],capture_output=True,text=True,start_new_session=True,
+                env={"PATH":f"{folder}:/usr/bin:/bin","FILES":folder,"PYTHON":sys.executable,"HOME":folder})
+        installed = tools/".local/bin/icebase"
+        done = download()
+        assert done.returncode==0, done
+        if system=="Linux": assert done.stdout=="ran setup --yes\n" and not installed.exists(), done
+        else: assert "icebase run" in done.stdout and installed.stat().st_mode & 0o777==0o755, done
+        installed.unlink(missing_ok=True)
+        for damage in (lambda: archive.write_bytes(archive.read_bytes()+b"#"), lambda: (tools/"SHA256SUMS.txt").write_text("")):
+            damage()
+            done = download()
+            assert done.returncode and "ran" not in done.stdout and not installed.exists(), done
 print("PASS installation lifecycle")

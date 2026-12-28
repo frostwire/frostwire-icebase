@@ -44,19 +44,22 @@ freezes on real people's computers. This version is a rewrite in [Blood](https:/
 
 Icebase replaces Crashlytics and release health. It has no push messages, no database, no screen or
 country statistics, and on purpose no way to count or follow people.
-The Java library is in FrostWire's Maven repository. There is no download of the server yet: for now
-you build it yourself.
+The Java library is in FrostWire's Maven repository. The first download of the server comes with
+1.2.0: until then you build it yourself.
 
 ## Try it
 
-You need [Blood 0.0.25](docs/INGESTION.md) and `htpasswd`.
+With [Blood 0.0.25](docs/INGESTION.md):
 
 ```sh
 make fetch
 make run
 ```
 
-It prints the address of the dashboard, the user `admin` and a password made for this checkout.
+The first start prints the address of the dashboard, the user `admin`, a password and an MCP token.
+Everything stays in one folder. The program does the same without this checkout, on Linux, macOS and
+Windows: `icebase run`.
+
 Then add [the library](docs/JAVA.md) to an app and point it at the server:
 
 ```sh

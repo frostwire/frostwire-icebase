@@ -1,18 +1,17 @@
 #include "sqlite3.h"
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
+// Its WORD is not the WORD of windows.h.
+#define WORD sha256_word
 #include "sha256/sha256.h"
+#undef WORD
 #include "crypt_blowfish/crypt_blowfish.h"
 
 // One synchronous Blood handler at a time. No borrowed memory survives a call.
 // Slots 0/1 are persistent files, 2 is private memory. Recheck file identity
 // on each selection so a detached directory can't keep receiving writes.
 static sqlite3 *slots[3], *db;
-static struct stat identity[3];
 static sqlite3_stmt *stmt;
 
 // Shared by the legacy backfill and normal inserts. Order matters for Darwin.
@@ -30,38 +29,30 @@ static void finish(void) {
     stmt = NULL;
 }
 
-int icebase_available(const char *dir) {
-    struct stat st;
-    return !stat(dir, &st) && S_ISDIR(st.st_mode);
-}
+#ifdef _WIN32
+#include "databases_windows.h"
+#else
+#include "databases.h"
+#endif
 
 // -1 unavailable, 0 cached, 1 needs schema initialization.
 int icebase_select(int slot, const char *dir) {
-    struct stat st;
+    char path[4096] = ":memory:";
     finish();
     db = NULL;
     if (slot < 0 || slot > 2 || !dir || !*dir) return -1;
-    char parent[PATH_MAX], path[PATH_MAX] = ":memory:";
-    if (slot != 2) {
-        // Resolve directory aliases but never follow a database symlink.
-        if (!realpath(dir, parent)) return -1;
-        const char *file = slot ? "release-metrics.sqlite3" : "icebase.sqlite3";
-        int n = snprintf(path, sizeof path, "%s/%s", parent, file);
-        if (n < 0 || (size_t)n >= sizeof path) return -1;
-    }
+    if (slot != 2 && !database_path(slot, dir, path, sizeof path)) return -1;
     if (slots[slot]) {
-        if (slot == 2 || (!lstat(path, &st) && st.st_dev == identity[slot].st_dev &&
-            st.st_ino == identity[slot].st_ino && (st.st_mode & 0777) == 0600)) {
+        if (slot == 2 || same_file(slot, path)) {
             db = slots[slot];
             return 0;
         }
         sqlite3_close(slots[slot]);
         slots[slot] = NULL;
     }
-    umask(0077);
     if (sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
                         SQLITE_OPEN_NOFOLLOW, NULL) != SQLITE_OK ||
-        (slot != 2 && (chmod(path, 0600) || lstat(path, &identity[slot]))) ||
+        (slot != 2 && !private_file(slot, path)) ||
         sqlite3_create_function(db, "icebase_os", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC,
                                 NULL, family, NULL, NULL) ||
         sqlite3_busy_timeout(db, 5000)) {
@@ -171,9 +162,18 @@ int icebase_password(const char *plain, const char *hash) {
     return ok;
 }
 
+int icebase_bcrypt(const char *plain, const char *seed, size_t n, char *out, size_t cap) {
+    char salt[30];
+    return n==16 && cap==61 && *plain && strlen(plain)<=72 &&
+        _crypt_gensalt_blowfish_rn("$2b$",11,seed,16,salt,sizeof salt) &&
+        _crypt_blowfish_rn(plain,salt,out,61);
+}
+
+#ifndef _WIN32
 #include "host.h"
 #include "files.h"
 #include "process.h"
 #include "backup.h"
 #include "probe.h"
 #include "compare/shadow.h"
+#endif

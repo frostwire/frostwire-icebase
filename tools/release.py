@@ -11,7 +11,10 @@ Before: date the first section of changelog.txt, set the version in package.bloo
 The programs are the ones CI built and tested for this commit. Publishing the jars is what puts the
 version on www.frostwire.com/downloads: the page reads the Maven repository.
 
-Needs gh, a JDK, the Android SDK, pandoc and rsvg-convert, `git config icebase.mavenDest HOST:FOLDER`,
+The programs for macOS are signed and notarized here, and the one for Windows is signed with the
+token, before anything is public.
+
+Needs gh, a Mac with the signing identity, the Windows signing token, a JDK, the Android SDK, pandoc and rsvg-convert, `git config icebase.mavenDest HOST:FOLDER`,
 and frostwire-tools and frostwire-jlibtorrent next to this checkout, for the blog.
 """
 import hashlib
@@ -20,7 +23,9 @@ import json
 import re
 import subprocess
 import sys
+import tarfile
 import time
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,8 +33,12 @@ REPO = "frostwire/frostwire-icebase"
 MAVEN = "https://dl.frostwire.com/maven"
 DOWNLOADS = "https://www.frostwire.com/downloads"
 ARTIFACTS = ("icebase-client", "icebase-android")
-PROGRAMS = ("icebase-linux-x86_64", "icebase-linux-aarch64")
-STEPS = ("check", "ci", "tag", "github", "maven", "website", "blog")
+# What CI built, and the archive it is published in. install.sh and the downloads page use these names.
+PROGRAMS = {"icebase-linux-x86_64": ".tar.gz", "icebase-linux-aarch64": ".tar.gz", "icebase-macos-arm64": ".tar.gz",
+            "icebase-macos-x86_64": ".tar.gz", "icebase-windows-x86_64.exe": ".zip"}
+IDENTITY = "Developer ID Application: FrostWire, LLC (KET68JTS3L)"
+TOOLS = ROOT.parent / "frostwire-tools/installer_builders"
+STEPS = ("check", "ci", "sign", "tag", "github", "maven", "website", "blog")
 
 
 class Stop(Exception):
@@ -95,8 +104,30 @@ def newest(metadata):
 
 
 def offered(page, version):
-    """Whether the downloads page has the Gradle line of every jar."""
-    return all(f"com.frostwire:{a}:{version}'" in page for a in ARTIFACTS)
+    """Whether the downloads page has every program and the Gradle line of every jar."""
+    return all(f"com.frostwire:{a}:{version}'" in page for a in ARTIFACTS) and all(archive_name(p) in page for p in PROGRAMS)
+
+
+def archive_name(program):
+    return program.removesuffix(".exe") + PROGRAMS[program]
+
+
+def pack(program, archive):
+    """One file in the archive, named icebase or icebase.exe, that may be run."""
+    inside = "icebase" + program.suffix
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(program, inside)
+        return
+    with tarfile.open(archive, "w:gz") as tar:
+        entry = tar.gettarinfo(program, inside)
+        entry.mode, entry.uid, entry.gid, entry.uname, entry.gname = 0o755, 0, 0, "", ""
+        with program.open("rb") as data:
+            tar.addfile(entry, data)
+
+
+def sums(files):
+    return "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files)
 
 
 def with_link(body, title, url):
@@ -165,6 +196,65 @@ class Release:
             return self.ci()
         require(runs[0]["conclusion"] == "success", f"CI run {self.run_id} is red")
 
+    def published(self):
+        found = run("gh", "release", "view", self.tag, "-R", REPO, "--json", "isDraft", check=False)
+        return None if not found else not json.loads(found)["isDraft"]
+
+    def signed(self, program):
+        if "macos" in program.name:
+            shown = subprocess.run(["codesign", "-dvv", str(program)], capture_output=True, text=True).stderr
+            return (f"Authority={IDENTITY}" in shown and re.search(r"flags=\S*runtime", shown) is not None
+                    and subprocess.run(["codesign", "--verify", "--strict", str(program)], capture_output=True).returncode == 0)
+        if program.suffix == ".exe":
+            return subprocess.run([sys.executable, str(self.windows_signer), "--is-signed", str(program)], capture_output=True).returncode == 0
+        return True
+
+    windows_signer = TOOLS / "windows/clean-installer-jdk/release.py"
+
+    def notarize(self, program):
+        """Apple's answer is kept next to the program, so it is asked only once."""
+        answer = program.with_suffix(".notary.json")
+        if answer.exists() and json.loads(answer.read_text())["status"] == "Accepted":
+            return
+        zipped = program.with_suffix(".notary.zip")
+        with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(program, "icebase")
+        login = run("bash", "-c", 'source "$1" && printf "%s\\n" "${NOTARY_AUTH_ARGS[@]}"', "-",
+                    str(TOOLS / "macosx/frostwire-dmg-jre/notarytool-auth.sh")).splitlines()
+        said = run("xcrun", "notarytool", "submit", str(zipped), *login, "--wait", "--output-format", "json")
+        require(json.loads(said)["status"] == "Accepted", f"Apple did not accept {program.name}: {said}")
+        answer.write_text(said)
+
+    def sign(self):
+        if self.published():
+            return None
+        folder = self.work / "programs"
+        assets = self.work / "assets"
+        self.assets = [assets / archive_name(p) for p in PROGRAMS]
+        self.assets += [assets / "SHA256SUMS.txt"]
+        if all(a.exists() for a in self.assets):
+            return None
+        if not self.go:
+            return "sign the programs for macOS and Windows, and pack all of them"
+        for f in (folder, assets):
+            f.mkdir(parents=True, exist_ok=True)
+        for name in PROGRAMS:
+            program = folder / name
+            if not program.exists():
+                run("gh", "run", "download", self.run_id, "-R", REPO, "-n", name, "-D", str(folder))
+            program.chmod(0o755)
+            if not self.signed(program):
+                if "macos" in name:
+                    run("codesign", "--force", "--timestamp", "--options", "runtime", "-s", IDENTITY, str(program))
+                else:
+                    run(sys.executable, str(self.windows_signer), "--sign", str(program))
+                require(self.signed(program), f"{program} has no valid signature")
+            if "macos" in name:
+                self.notarize(program)
+            pack(program, assets / archive_name(name))
+        # Last, so an interrupted run starts over instead of publishing half of the files.
+        self.assets[-1].write_text(sums(self.assets[:-1]))
+
     def tag_step(self):
         if run("git", "ls-remote", "origin", f"refs/tags/{self.tag}"):
             return None
@@ -175,26 +265,21 @@ class Release:
         run("git", "push", "-q", "origin", f"refs/tags/{self.tag}")
 
     def github(self):
-        found = run("gh", "release", "view", self.tag, "-R", REPO, "--json", "isDraft", check=False)
-        if found and not json.loads(found)["isDraft"]:
+        published = self.published()
+        if published:
             return None
         if not self.go:
             return "publish the GitHub release with the programs and the installer"
         self.confirm("Publish the GitHub release")
-        folder = self.work / "assets"
-        folder.mkdir(parents=True, exist_ok=True)
-        files = []
-        for name in PROGRAMS:
-            if not (folder / name).exists():
-                run("gh", "run", "download", self.run_id, "-R", REPO, "-n", name, "-D", str(folder))
-            digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
-            (folder / f"{name}.sha256").write_text(f"{digest}  {name}\n")
-            files += [str(folder / name), str(folder / f"{name}.sha256")]
         (self.work / "notes.md").write_text(self.body)
-        if not found:
+        if published is None:
             run("gh", "release", "create", self.tag, "-R", REPO, "--verify-tag", "--draft", "--title", self.title,
                 "--notes-file", str(self.work / "notes.md"))
-        run("gh", "release", "upload", self.tag, "-R", REPO, "--clobber", "install.sh", *files)
+        files = [ROOT / "install.sh", *self.assets]
+        run("gh", "release", "upload", self.tag, "-R", REPO, "--clobber", *map(str, files))
+        there = json.loads(run("gh", "release", "view", self.tag, "-R", REPO, "--json", "assets"))["assets"]
+        wanted = {f.name: "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+        require({a["name"]: a["digest"] for a in there} == wanted, "GitHub holds other files than the ones sent")
         run("gh", "release", "edit", self.tag, "-R", REPO, "--draft=false", "--latest")
 
     def in_maven(self):

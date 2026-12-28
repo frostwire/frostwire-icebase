@@ -3,6 +3,9 @@ __pycache__/
 /icebase
 /.vectors.*
 /icebase-linux-*
+/icebase-macos-*
+/icebase-windows-*
+/icebase.exe
 
 /client/.gradle/
 /client/build/

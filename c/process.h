@@ -74,10 +74,3 @@ int icebase_input(int hide, const char *prompt, size_t n_prompt, char *out, size
     }
     return n>0 && out[n-1]=='\n' && !memchr(out,0,n) ? (int)n-1 : -1;
 }
-
-int icebase_bcrypt(const char *plain, const char *seed, size_t n, char *out, size_t cap) {
-    char salt[30];
-    return n==16 && cap==61 && *plain && strlen(plain)<=72 &&
-        _crypt_gensalt_blowfish_rn("$2b$",11,seed,16,salt,sizeof salt) &&
-        _crypt_blowfish_rn(plain,salt,out,61);
-}

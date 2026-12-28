@@ -148,6 +148,13 @@ containing `musl-x86_64` and `musl-aarch64` sysroots. Each uses
 For one target run `make linux-x86_64` or `make linux-aarch64`.
 Use `file icebase-linux-*` to check the architecture and static linkage.
 
+## Programs for macOS and Windows
+
+`make macos` builds `icebase-macos-arm64` and `icebase-macos-x86_64` on a Mac with Apple Silicon.
+`make windows` builds `icebase-windows-x86_64.exe` on Windows, with Visual Studio's C++ tools and Clang.
+CI builds and tests all of them, the Intel program on an Intel Mac. Blood calls its Windows support
+experimental. There Icebase only serves: `c/databases_windows.h` lists what it leaves out.
+
 ## Parity scope
 
 | Required surface | Cases |

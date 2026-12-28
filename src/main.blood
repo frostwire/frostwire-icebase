@@ -89,11 +89,33 @@ fn open_port(port: u16) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Clock 
     .None
 }
 
+const BAD_PORT: str = "ICEBASE_PORT: expected integer 1..65535"
+
+// ICEBASE_PORT, or the port of the settings, or 8787. Zero is not a port.
+fn chosen_port(values: std.Map<str,str>) -> u16 needs { std.sys.Env } {
+    let value = std.sys.Env.var("ICEBASE_PORT") ?? values.get_cloned("/port") ?? "8787"
+    std.num.parse_u16(value) ?? 0u16
+}
+
+fn listen(values: std.Map<str,str>, port: u16) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError, http.RouteConflict } {
+    provide { Settings.File(values), App.Icebase } {
+        let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
+        let listener = open_port(port) ?? return fail_start("port $port is taken by another program")?
+        defer std.sys.Net.close_quiet(move listener)
+        say("Icebase is listening on http://127.0.0.1:$port\n$SUPPORT")
+        http.serve_on(listener, options, { _ => .Continue })?
+        0
+    }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, Native } {
         let args = std.os.args()
         let command = args.get(0) ?? ""
         if (command!="" && !one(command,"serve check-config --config")) || (args.get(1) ?? "")=="--help" {
+            if command=="run" && args.len()<=2 && !(args.get(1) ?? "").starts_with("-") {
+                return run_folder(args.get(1) ?? "icebase-data")?
+            }
             return manage(args,command)?
         }
         let check = command=="check-config"
@@ -104,17 +126,9 @@ pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
         let path = args.get(i+1) ?? "/etc/icebase/icebase.toml"
         let config = read_settings(path,args.len()==i)
         if config.error!="" { return fail_start(config.error)? }
-        provide { Settings.File(config.values), App.Icebase } {
-            let value = std.sys.Env.var("ICEBASE_PORT") ?? Settings.get("","port","8787")
-            let port = std.num.parse_u16(value) ?? 0u16
-            if port == 0 { return fail_start("ICEBASE_PORT: expected integer 1..65535")? }
-            if check { return 0 }
-            let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
-            let listener = open_port(port) ?? return fail_start("port $port is taken by another program")?
-            defer std.sys.Net.close_quiet(move listener)
-            say("Icebase is listening on http://127.0.0.1:$port\n$SUPPORT")
-            http.serve_on(listener, options, { _ => .Continue })?
-            0
-        }
+        let port = chosen_port(config.values)
+        if port == 0 { return fail_start(BAD_PORT)? }
+        if check { return 0 }
+        listen(config.values,port)?
     }
 }

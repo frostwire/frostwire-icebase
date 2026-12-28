@@ -1,5 +1,8 @@
 # Install Icebase
 
+To try it, or to use it on macOS or Windows, see [Run it from a folder](#run-it-from-a-folder).
+The rest of this page is about a server that keeps running.
+
 Use a Linux server running systemd on x86_64 or aarch64. Run the commands
 below in a private root shell. You need useradd, userdel, chown and systemctl.
 Only install nginx if you want a public site. Start with local access if
@@ -53,21 +56,21 @@ a damaged download but cannot authenticate the publisher independently.
 
 ```sh
 base=https://github.com/frostwire/frostwire-icebase/releases/latest/download
-file=icebase-linux-$(uname -m)
-curl -fsSL "$base/$file" -o icebase
-curl -fsSL "$base/$file.sha256" -o checksum
+file=icebase-linux-$(uname -m).tar.gz
+curl -fsSLO "$base/$file"
+curl -fsSLO "$base/SHA256SUMS.txt"
 ```
 
-Expect two files named `icebase` and `checksum`. Stop on any error.
+Expect the archive and `SHA256SUMS.txt`. Stop on any error.
 
 ```sh
-printf '%s  icebase\n' "$(awk 'NR == 1 {print $1}' checksum)" | sha256sum -c -
+sha256sum --ignore-missing -c SHA256SUMS.txt
 ```
 
-Continue only if you see `icebase: OK`.
+Continue only if you see `OK` after the name of the archive.
 
 ```sh
-chmod 700 icebase
+tar -xzf "$file"
 ./icebase setup --dry-run
 ```
 
@@ -80,6 +83,38 @@ You should see a plan. No files, accounts or services change.
 You should see the dashboard address and the new credentials. Use
 `./icebase setup` without flags for the questions. A typed password takes
 12 to 72 bytes. There is no password option on the command line.
+
+## Run it from a folder
+
+`icebase run` needs no root, no systemd and no settings. It works on Linux, on macOS 15 and later,
+and on 64-bit Windows 10 and later.
+
+```sh
+icebase run
+```
+
+The first start makes the folder `icebase-data` in the current one, and prints the dashboard password
+and the MCP token. You see each only once. The next start uses the same folder and keeps your reports.
+Name another one with `icebase run FOLDER`. Ctrl+C stops the server.
+
+* `icebase.env` holds the password verifier, the digest of the token and the heartbeat key. Delete it
+  to get new ones.
+* `icebase.toml` is yours to add. It holds [settings](SETTINGS.md), such as your applications.
+* The databases are `icebase.sqlite3` and `release-metrics.sqlite3`. To back them up, stop the server
+  and copy the folder.
+
+On Linux and macOS only you can read the folder. On Windows it has the rights of the folder around it.
+The server answers on this computer alone, at port 8787. Set `ICEBASE_PORT` for another one.
+
+On macOS the [installer](../install.sh) puts the program in `~/.local/bin`. Run it without sudo:
+
+```sh
+curl -fsSL https://github.com/frostwire/frostwire-icebase/releases/latest/download/install.sh | sh
+```
+
+On Windows extract the ZIP and run `icebase.exe run`. The commands `setup`, `doctor`, `password`,
+`token`, `mcp-config` and `uninstall` belong to the Linux service. `compare`, `copy-status` and
+`backup` work on Linux and macOS.
 
 ## What changed
 
