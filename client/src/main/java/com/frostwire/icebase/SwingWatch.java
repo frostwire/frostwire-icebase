@@ -1,7 +1,6 @@
 package com.frostwire.icebase;
 
 import java.awt.*;
-import java.util.Arrays;
 
 final class SwingWatch {
     private final int threshold;
@@ -132,11 +131,9 @@ final class SwingWatch {
     private static String place(StackTraceElement f) { return f.getClassName() + '#' + f.getMethodName(); }
 
     static StackTraceElement[] shared(StackTraceElement[] a, StackTraceElement[] b) {
-        int n = 0;
-        while (n < a.length && n < b.length && place(a[a.length - 1 - n]).equals(place(b[b.length - 1 - n]))) n++;
-        StackTraceElement[] outer = Arrays.copyOfRange(b, b.length - n, b.length);
+        StackTraceElement[] outer = StableStack.shared(a,b);
         // Only the event loop in common: one long queue of work. The last sample says more.
-        return n == 0 || (!application(outer) && application(b)) ? b : outer;
+        return outer.length == 0 || (!application(outer) && application(b)) ? b : outer;
     }
 
     private static boolean application(StackTraceElement[] frames) {

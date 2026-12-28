@@ -101,8 +101,8 @@ implementation 'com.frostwire:icebase-client:1.0.0'
 ICEBASE_URL=https://icebase.example.com
 ```
 
-Spring Boot auto-configuration comes later. Applications call `Icebase.start()` first thing in
-`main`. Without changing the build at all, the same jar works as an agent:
+Spring Boot and servlet containers need nothing more. Other applications call `Icebase.start()` first
+thing in `main`. Without changing the build at all, the same jar works as an agent:
 
 ```sh
 JAVA_TOOL_OPTIONS=-javaagent:/opt/icebase-client.jar
@@ -223,8 +223,8 @@ so it is the reference for behaviour, and no code is copied from it unless its a
 
 ### What the server needs for it
 
-The `server` kind currently takes the JVM schema. Request counters and the additional
-freeze kinds above will need new wire fields and validation when the adapters arrive.
+Only applications of kind `server` may send the freeze kinds above and request counters. What other
+applications send and store is unchanged. The fields are in [INGESTION.md](INGESTION.md).
 
 ## Blood is young
 
@@ -274,7 +274,7 @@ What it means for the build:
 4. The dashboard (done)
 5. Application settings (done)
 6. `setup`, `doctor`, `backup`, the install script and the server guide (done)
-7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot (core and `swing` done)
+7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot (done, except exceptions from logs and executor tasks)
 8. FrostWire's own server: a shadow first, then the switch (see below). `compare` and `copy-status` are done, see [SHADOW.md](SHADOW.md)
 9. This repository becomes public, and the first release: packages for the server, the jar on dl.frostwire.com
 10. The `android` adapter, first beside Firebase in FrostWire and then instead of it

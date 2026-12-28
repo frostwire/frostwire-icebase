@@ -13,13 +13,14 @@ final class Config {
         + "max_memory_mb memory_bucket thread_count thread_peak heap_used_mb thread_stack_mb thread_groups "
         + "missed_heartbeats exception_class cause_class cause_frames missing_class oom_kind violation_class "
         + "violation_count gc_count gc_window_ms gc_time_ms edt_cpu_ms process_cpu_ms system_cpu_pct phys_free_mb "
-        + "cpu_threads process operation stalled_ms panic_file panic_line panic_kind session_id crash_reports stall_reports ";
+        + "cpu_threads process operation stalled_ms panic_file panic_line panic_kind session_id crash_reports stall_reports "
+        + "requests failed_requests stuck_requests pool_size queued_tasks deadlocked_threads ";
 
     final URI url;
     final String app, version, build, environment, key, spool, swing;
-    final String[] packages;
-    final int threshold;
-    final boolean enabled, preview;
+    final String[] packages, exclude;
+    final int threshold, requestThreshold;
+    final boolean enabled, preview, server, automatic;
     final Map<String,Object> fields;
     private final Map<String,String> overrides;
 
@@ -28,7 +29,7 @@ final class Config {
         fields = new HashMap<>(options.fields);
         url = origin(value("url", null));
         String[] main = url == null ? new String[3] : mainInfo();
-        app = checked("app", System.getProperty("spring.application.name", main[1]),
+        app = checked("app", System.getProperty("spring.application.name", options.springName == null ? main[1] : options.springName),
             "(?!(?:all|other|unknown|default)$)[a-z][a-z0-9_-]{0,31}", "app");
         version = checked("version", main[2], "(?!unknown$)" + TOKEN, "0");
         build = checked("build", null, "(?!unknown$)" + TOKEN, "0");
@@ -42,9 +43,20 @@ final class Config {
         swing = checked("swing", null, "true|false|auto", "auto");
         enabled = Boolean.parseBoolean(checked("enabled", "true", "true|false", "false"));
         preview = Boolean.parseBoolean(checked("preview", "false", "true|false", "true"));
-        int seconds = Integer.parseInt(checked("stuck.seconds", null, "[1-9][0-9]{0,3}", "5"));
-        if (seconds > 3600) { warn("stuck.seconds"); seconds = 5; }
-        threshold = seconds * 1000;
+        String mode = checked("server", null, "true|false|auto", "auto");
+        automatic = mode.equals("auto") && !swing.equals("true");
+        server = mode.equals("true") || automatic && options.web;
+        int seconds = Integer.parseInt(checked("stuck.seconds", null, "[1-9][0-9]{0,3}", "0"));
+        if (seconds > 3600) { warn("stuck.seconds"); seconds = 0; }
+        threshold = seconds == 0 ? 5000 : seconds * 1000;
+        requestThreshold = seconds == 0 ? 30000 : threshold;
+        String patterns = checked("exclude.paths",null,"/[^ *\\p{Cntrl}]{0,240}[*]?( /[^ *\\p{Cntrl}]{0,240}[*]?){0,15}","");
+        exclude = patterns.isEmpty() ? new String[0] : patterns.split(" ");
+    }
+
+    boolean own(String name) {
+        for (String prefix : packages) if (name.startsWith(prefix)) return true;
+        return false;
     }
 
     private String value(String name, String fallback) {

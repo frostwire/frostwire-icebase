@@ -20,7 +20,12 @@ final class Wire {
     }
 
     String beat(int crashes, int stalls) {
+        return beat(crashes, stalls, null);
+    }
+
+    String beat(int crashes, int stalls, Requests requests) {
         Json json = release().put("session_id", session).put("crash_reports", Math.min(1000, crashes));
+        if (requests != null) requests.beat(json);
         if (stalls >= 0) json.put("stall_reports", Math.min(1000, stalls));
         return json.toString();
     }
@@ -71,8 +76,7 @@ final class Wire {
     }
 
     private boolean own(StackTraceElement f) {
-        for (String p : config.packages) if (f.getClassName().startsWith(p)) return true;
-        return false;
+        return config.own(f.getClassName());
     }
 
     StringJoiner frames(StackTraceElement[] stack) {

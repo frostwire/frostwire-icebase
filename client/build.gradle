@@ -39,6 +39,17 @@ tasks.withType(PublishToMavenLocal).configureEach { enabled = false }
 repositories { mavenCentral() }
 
 dependencies {
+    compileOnly 'org.springframework:spring-context:5.3.39'
+    compileOnly 'org.springframework:spring-webflux:5.3.39'
+    testImplementation 'org.springframework.boot:spring-boot-autoconfigure:2.7.18'
+    testImplementation 'org.springframework:spring-webmvc:5.3.39'
+    testImplementation 'org.springframework:spring-webflux:5.3.39'
+    compileOnly 'javax.servlet:javax.servlet-api:3.1.0'
+    compileOnly 'jakarta.servlet:jakarta.servlet-api:5.0.0'
+    testImplementation 'io.netty:netty-transport:4.1.127.Final'
+    testImplementation 'javax.servlet:javax.servlet-api:3.1.0'
+    testImplementation 'org.apache.tomcat.embed:tomcat-embed-core:10.1.48'
+    testRuntimeOnly 'jakarta.annotation:jakarta.annotation-api:2.1.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.4'
 }
@@ -50,3 +61,82 @@ test {
     outputs.upToDateWhen { false }
     testLogging { events 'skipped', 'failed'; exceptionFormat = 'full' }
 }
+
+// The servlet APIs differ only by namespace here. Compile both from one source.
+def jakartaFilter = tasks.register('jakartaFilter', Copy) {
+    from('src/main/java') { include '**/JavaxFilter.java' }
+    into layout.buildDirectory.dir('generated/jakarta')
+    rename 'JavaxFilter.java', 'JakartaFilter.java'
+    filter { line -> line.replace('javax.servlet', 'jakarta.servlet').replace('JavaxFilter','JakartaFilter') }
+}
+sourceSets.main.java.srcDir(jakartaFilter)
+
+// Isolate the incompatible servlet namespaces and Spring generations.
+['2.7.18':'5.3.39', '3.5.6':'6.2.11', '4.0.0':'7.0.1'].each { boot, spring ->
+    def major = boot[0]
+    def libs = configurations.create("boot${major}Runtime")
+    dependencies.add(libs.name,"org.springframework.boot:spring-boot-autoconfigure:$boot")
+    dependencies.add(libs.name,"org.springframework:spring-webmvc:$spring")
+    dependencies.add(libs.name,"org.springframework:spring-webflux:$spring")
+    dependencies.add(libs.name,major == '2' ? 'javax.servlet:javax.servlet-api:4.0.1' :
+        'jakarta.servlet:jakarta.servlet-api:6.1.0')
+    def smoke = tasks.register("boot${major}Smoke", JavaExec) {
+        dependsOn jar, testClasses
+        classpath = files(jar, sourceSets.test.output, libs)
+        mainClass = 'com.frostwire.icebase.BootSmoke'
+        args major == '2' ? 'JavaxFilter' : 'JakartaFilter'
+        environment.keySet().removeIf { it.startsWith('ICEBASE_') }
+        systemProperty 'icebase.url', 'http://127.0.0.1'
+        systemProperty 'icebase.preview', 'true'
+        systemProperty 'icebase.server', 'true'
+    }
+    test.dependsOn smoke
+}
+
+// Run each real application in its own JVM, with the starter's dependency versions.
+def applications = [:]
+[two:'2.7.18', three:'3.5.6', four:'4.0.0', jetty:'3.5.6', flux:'3.5.6'].each { name, boot ->
+    def libs = configurations.create("http${name}")
+    applications[name] = libs
+    def starter = 'org.springframework.boot:spring-boot-starter-'
+    dependencies.add(libs.name, starter + (name == 'flux' ? 'webflux' : 'web') + ':' + boot)
+    if (name == 'jetty') {
+        libs.exclude group:'org.springframework.boot', module:'spring-boot-starter-tomcat'
+        dependencies.add(libs.name, starter + 'jetty:' + boot)
+    }
+}
+def war = tasks.register('compileWar', JavaCompile) {
+    source = fileTree('src/war')
+    classpath = files(jar, sourceSets.test.output, applications.three)
+    destinationDirectory = layout.buildDirectory.dir('war')
+    options.release = 17
+}
+test {
+    dependsOn war
+    doFirst {
+        applications.each { name, libs ->
+            systemProperty "http.${name}", files(jar, sourceSets.test.output, war, libs).asPath
+        }
+    }
+}
+
+// Optional stress run, independent of the normal gates.
+def rounds = providers.gradleProperty('timingRuns').getOrElse('0').toInteger()
+(0..<rounds).each { n ->
+    tasks.register("timing${n}", Test) {
+        dependsOn jar, testClasses
+        useJUnitPlatform()
+        maxParallelForks = 3
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        environment.keySet().removeIf { it.startsWith('ICEBASE_') }
+        systemProperty 'client.jar', jar.archiveFile.get().asFile
+        filter {
+            ['ServletTest','ResourcesTest','RegressionTest','RedeployTest','ServerTest.real*','ServerTest.jvmSignals'].each {
+                includeTestsMatching "com.frostwire.icebase.$it"
+            }
+        }
+        outputs.upToDateWhen { false }
+    }
+}
+tasks.register('timings') { dependsOn((0..<rounds).collect { "timing${it}" }) }

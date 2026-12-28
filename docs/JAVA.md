@@ -6,11 +6,171 @@
 2. Set `ICEBASE_URL=http://127.0.0.1:8787` for a local [server](INSTALL.md).
    Use HTTPS elsewhere. With the default server set `ICEBASE_APP=app` if
    your manifest or Spring settings supply another name.
-3. Call `com.frostwire.icebase.Icebase.start();` first in `main`.
+3. For desktop programs call `com.frostwire.icebase.Icebase.start();` first in `main`.
    Uncaught failures and Swing freezes now appear on the dashboard.
 
-The jar targets Java 8 and has no runtime dependencies. Spring integration,
-server freeze detection and Android come later.
+The jar targets Java 8 and has no runtime dependencies. Android comes later.
+For a web application, follow the server instructions below.
+
+## Servers
+
+### First run
+
+1. Build the local jar and add the Gradle dependency above. Use the same
+   jar for plain servlets, Spring Boot and the agent. Leave your container's
+   existing servlet API in place.
+2. Register the application on Icebase with `kind = "server"`. With no
+   settings file the default id `app` already has this kind. Set the
+   server's presence key as described in [Installation](INSTALL.md).
+3. Set `ICEBASE_URL` to your Icebase origin and `ICEBASE_APP` to the
+   registered id. Set `ICEBASE_VERSION`, `ICEBASE_BUILD` and
+   `ICEBASE_PACKAGES` for useful release labels and application frames.
+   Set the same packages in Icebase's application settings.
+4. For the first run set `ICEBASE_PREVIEW=true`. In a local test handler
+   throw `new IllegalStateException()` and call it once. Expect one
+   `crash` on standard error. To try the watcher, set
+   `ICEBASE_STUCK_SECONDS=1` and have a synchronous test handler wait
+   on a latch. Release it when you see `stuck_request`. Remove the test
+   handlers and test overrides. Restart without preview and check the
+   dashboard after a minute of traffic.
+
+### Plain servlets
+
+Put the jar in the web application's library directory. Containers that
+scan servlet initializers register the filter for incoming requests and
+start Icebase when they initialize it. If initializer scanning is off,
+register the listener and filter in `web.xml` before application filters.
+The listener lets the container finish error dispatches before counting.
+
+```xml
+<listener>
+  <listener-class>com.frostwire.icebase.JakartaFilter$Completion</listener-class>
+</listener>
+<filter>
+  <filter-name>icebase</filter-name>
+  <filter-class>com.frostwire.icebase.JakartaFilter</filter-class>
+  <async-supported>true</async-supported>
+</filter>
+<filter-mapping>
+  <filter-name>icebase</filter-name>
+  <url-pattern>/*</url-pattern>
+  <dispatcher>REQUEST</dispatcher>
+  <dispatcher>ASYNC</dispatcher>
+  <dispatcher>ERROR</dispatcher>
+</filter-mapping>
+```
+
+For `javax.servlet`, replace `JakartaFilter` with `JavaxFilter` in both names.
+A WAR can run both the container filter and the Spring filter. They share
+one request attribute so each request has one watch and one outcome.
+A valid URL installs the integration even with `ICEBASE_ENABLED=false`.
+Call `Icebase.setEnabled(true)` to start collecting future requests.
+
+When several WARs load their own copies of the jar, they share one daemon
+through the JVM default exception handler. Each keeps its own configuration
+and counters. The last filter in an application releases an automatically
+started reporter. Another deployment takes over if the daemon's owner
+unloads. If your application calls `Icebase.start()` itself, call
+`Icebase.stop()` as part of its shutdown.
+
+### Spring Boot
+
+Boot 2.7, 3 and 4 discover the auto-configuration from the jar.
+No filter mapping or start call is needed. Boot supplies
+`spring.application.name` when available. MVC retains the exception on
+the request through resolution and async completion. WebFlux decides at
+response commit, after error handling sets the status. An exception that
+a WebFlux `@ExceptionHandler` turns into a 500 counts as a failed request,
+but the library doesn't see its stack. Call `Icebase.report(exception)` in
+such a handler to have it reported. Spring MVC needs no such call.
+WebFlux watches synchronous subscription work and releases the thread
+when subscription returns. A long asynchronous wait has no dedicated
+thread to sample.
+
+Boot also inspects already initialized singleton pools and public
+Tomcat and Jetty web server APIs after context refresh.
+
+### Pools and event loops
+
+After startup, register any executors Icebase cannot discover. Use
+`Icebase.watchPool(pool)` with a `ThreadPoolExecutor` or `ForkJoinPool`.
+For embedded Tomcat or Jetty call `Icebase.watchServer(server)` after
+the server starts. For Netty pass the event loop group to
+`Icebase.watchServer(group)` or a single loop to
+`Icebase.watchEventLoop(loop)`. Only use a single-threaded event loop
+that queues tasks promptly. The first successful probe learns its thread.
+
+Icebase watches up to 64 resources through weak references. A
+healthy loop gets at most one probe per second. After a second of delay,
+the watcher samples its thread every 250 ms or more. A pool must stay
+saturated for five seconds before sampling. Both require three matching
+samples. A thread pool qualifies when all current workers are busy, the
+pool has reached its core size and work is waiting. Future timers do
+not count. For a scheduled queue above 4,096 entries the reported count
+is a lower bound of one due task to avoid copying a large heap.
+
+Pool sampling checks up to 512 platform threads once
+on sustained saturation and revisits at most 64 candidates. Fork/join
+threads expose their pool. Standard executors don't expose their workers,
+so attribution by common stack is approximate and ambiguous pools can
+be missed. Container versions without accessible counters are skipped.
+Virtual threads are sampled directly for tracked requests. JVM deadlock
+visibility varies and there is no virtual-thread pool exhaustion signal.
+
+### Server settings and data
+
+The [common settings](#configuration) apply. Use these overrides before
+startup or on the builder before `install()`.
+
+| Variable | Method | Default and meaning |
+|---|---|---|
+| ICEBASE_SERVER | server | auto activates on servlet filter initialization or Spring Boot web startup. A servlet API jar or Netty on the class path leaves Swing detection active. Set true for standalone Netty and other JVM services, false to disable. Explicit Swing monitoring suppresses automatic server detection. |
+| ICEBASE_STUCK_SECONDS | stuckSeconds | 30 for requests, 5 for the UI. An explicit setting of 1–3600 seconds applies to both. |
+| ICEBASE_EXCLUDE_PATHS | excludePaths | Empty. Up to 16 space-separated exact request paths or trailing-star prefixes including context path, for example `/poll/* /wait`. Include synchronous long polls here. |
+
+Exceptions escaping a filter are rethrown unchanged. Up to 256 recent
+throwables are tracked weakly by identity to recognize wrappers and
+rethrows. Only a final status of 500 or higher counts as a failure.
+A 5xx response without an exception increments the failure count alone.
+Client disconnects count as completed requests and produce no failure
+or crash. Icebase recognizes container disconnect classes and checks
+a bounded portion of I/O error messages locally for broken pipes and
+connection resets. The heartbeat adds completed requests,
+failed requests and newly detected stuck requests since the previous
+beat, each capped at one billion. Failed delivery can lose a minute.
+The dashboard and MCP show counts by release.
+
+The local filter benchmark measured a median 50 ns per call (46–58 ns
+across 20 runs) on an arm64 Mac with Corretto 18. Each run measured the
+last of five batches of 200,000 calls through the active javax filter
+with mock request and response objects, attribute cleanup, no path rules
+and an empty chain. This measures the success path without real container
+or network work. Run the `ServletTest.javaxCost` test to measure on your system.
+
+The filter checks upgrade and event-stream indicators locally and can
+check the path for exclusions. Servlet async work, SSE and WebSocket
+upgrades are excluded from stuck sampling. An h2c upgrade stays watched.
+The report contains code locations from the stack, including the handler
+when available. No request path, query,
+header, user, address, thread name or exception message is serialized.
+The JVM envelope and declared fields are described below.
+
+The watcher tracks up to 8,192 calls with four slot attempts per request.
+Overflow still contributes to counts and errors. At most 32 overdue
+requests are sampled per pass. Three matching stacks at least 250 ms
+apart identify a blocked thread. After four times the threshold, a moving
+stack can also qualify if its shared outer methods include a servlet or
+an application package. Set `ICEBASE_PACKAGES` for custom launchers.
+Each request can trigger at most one stuck report. A pause resets the
+waiting period.
+
+JVM deadlock detection runs once per minute. A timer at least a second
+late sends `process_stall` with the elapsed window and GC time. It leaves
+the stack empty because execution has already resumed. Clock disagreement
+over one second, pauses over two minutes and a detected JDWP launch
+suppress this signal. Short system sleep, a debugger attached later and
+CPU starvation can look alike. Time spent delivering reports is excluded.
+Each new kind has its own ten-distinct-reports-per-minute budget.
 
 ## Try it
 
@@ -100,7 +260,7 @@ truncating a stack. The server decides titles and grouping.
   Repeated errors contribute to counts without repeating the report.
 * Only the extra values you explicitly declare below.
 
-The client never reads exception messages for reports or sends source file
+The client never sends exception messages, source file
 names, local paths, thread names, machine or user names, logs, command
 lines or a persistent identifier. Use nonpersonal names in your application
 metadata, code symbols and extra values. The destination sees the network
@@ -152,3 +312,7 @@ The agent calls start before main and changes no bytecode.
   only one pending payload can be kept in memory. Retries back off with jitter.
 * For a local build use JDK 17 or later. `make client-test` also needs the
   Blood build tools and the sqlite3 command. The real window test skips on headless systems.
+  The HTTP suite starts isolated Boot 2.7, 3 and 4 applications in parallel
+  with Tomcat, Jetty and Reactor Netty. It checks the actual Icebase databases.
+  JDK 21 or later adds a virtual-thread run. From `client`, run
+  `./gradlew timings -PtimingRuns=20` to repeat the timing tests separately.

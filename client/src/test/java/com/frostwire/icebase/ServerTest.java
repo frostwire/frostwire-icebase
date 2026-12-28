@@ -1,71 +1,14 @@
 package com.frostwire.icebase;
 
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 import java.awt.*;
-import java.net.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.BooleanSupplier;
 import static java.util.concurrent.TimeUnit.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-class ServerTest {
-    @TempDir Path dir;
-    private Process server;
-    private int port;
-    private String url;
-
-    @BeforeEach void address() throws Exception {
-        try (ServerSocket s = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            port = s.getLocalPort();
-        }
-        url = "http://127.0.0.1:" + port;
-    }
-
-    @AfterEach void close() throws Exception {
-        Icebase.stop();
-        if (server != null) server.destroyForcibly().waitFor();
-    }
-
-    private void serve() throws Exception {
-        Path file = Files.writeString(dir.resolve("test.toml"),
-            "[[app]]\nid = \"app\"\nkind = \"desktop\"\nfield.batch = \"bool Batch\"\n");
-        ProcessBuilder b = new ProcessBuilder("../icebase", "serve", "--config", file.toString()).inheritIO();
-        b.environment().put("ICEBASE_PORT", Integer.toString(port));
-        b.environment().put("ICEBASE_DATA_DIR", dir.toString());
-        byte[] key = new byte[32];
-        new Random().nextBytes(key);
-        b.environment().put("ICEBASE_PRESENCE_HASH_KEY_B64", Base64.getEncoder().encodeToString(key));
-        server = b.start();
-        await(() -> {
-            assertTrue(server.isAlive());
-            try (Socket s = new Socket("127.0.0.1", port)) { return true; }
-            catch (Exception unavailable) { return false; }
-        });
-    }
-
-    static void await(BooleanSupplier done) {
-        long start = System.nanoTime();
-        while (!done.getAsBoolean()) {
-            if (System.nanoTime() - start > SECONDS.toNanos(8)) fail("condition timed out");
-            java.util.concurrent.locks.LockSupport.parkNanos(MILLISECONDS.toNanos(25));
-        }
-    }
-
-    private String query(String db, String sql) {
-        Path file = dir.resolve(db + ".sqlite3");
-        if (!Files.exists(file)) return "";
-        try {
-            Process p = new ProcessBuilder("sqlite3", "-readonly", file.toString(), sql).start();
-            String result = new String(p.getInputStream().readAllBytes()).trim();
-            return p.waitFor() == 0 ? result : "";
-        } catch (Exception e) { throw new AssertionError(e); }
-    }
-
-    private String reports() { return query("icebase", "SELECT payload_json FROM reports"); }
-
+class ServerTest extends LiveServer {
     public static class Crash {
         private static final ArrayList<byte[]> retained = new ArrayList<>();
 
@@ -104,10 +47,6 @@ class ServerTest {
         String printed = Files.readString(err);
         assertTrue(printed.contains(expected), printed);
         assertTrue(printed.contains("Exception in thread \""), printed);
-    }
-
-    private Icebase options() {
-        return Icebase.configure().url(url).spool(dir.toString()).swing(false).field("batch", true);
     }
 
     @Test void agentCrashOfflineThenReplay() throws Exception {
@@ -161,6 +100,61 @@ class ServerTest {
         assertEquals("2", query("icebase", "SELECT count(*) FROM reports"));
     }
 
+    @Test void jvmSignals() throws Exception {
+        serve("server");
+        Config config = new Config(options().server(true));
+        Transport transport = new Transport(config);
+        JvmWatch watch = new JvmWatch(new ServerEvents(new Wire(config), json -> {
+            try { assertTrue(transport.post(json, false)); }
+            catch (Exception e) { throw new AssertionError(e); }
+        }));
+        assertFalse(JvmWatch.late(1200, 1200, true));
+        assertFalse(JvmWatch.late(2000, 8000, false));
+        assertFalse(JvmWatch.late(150000, 150000, false));
+        assertFalse(JvmWatch.late(100, 100, false));
+        watch.arm();
+        assertFalse(new CountDownLatch(1).await(2, SECONDS));
+        assertTrue(watch.wake());
+        assertTrue(reports().contains("gc_time_ms"));
+        assertTrue(reports().contains("process_stall"));
+
+        var a = new java.util.concurrent.locks.ReentrantLock();
+        var b = new java.util.concurrent.locks.ReentrantLock();
+        CountDownLatch both = new CountDownLatch(2);
+        Thread x = locker(a,b,both), y = locker(b,a,both);
+        try {
+            await(() -> a.hasQueuedThread(y) && b.hasQueuedThread(x));
+            watch.deadlocks(0);
+            watch.deadlocks(59000);
+            assertTrue(reports().contains("deadlock"));
+            assertTrue(reports().contains("locker"));
+            assertFalse(reports().contains("PRIVATE"));
+            assertEquals("2", query("icebase", "SELECT count(*) FROM reports"));
+        } finally {
+            x.interrupt();
+            y.interrupt();
+            x.join(2000);
+            y.join(2000);
+        }
+    }
+
+    private static Thread locker(java.util.concurrent.locks.Lock first, java.util.concurrent.locks.Lock next,
+                                 CountDownLatch both) {
+        Thread t = new Thread(() -> {
+            first.lock();
+            try {
+                both.countDown();
+                both.await();
+                next.lockInterruptibly();
+                next.unlock();
+            } catch (InterruptedException ignored) {
+            } finally { first.unlock(); }
+        }, "PRIVATE");
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
     private static volatile double sink;
     private static void sines() { for (int i = 1; i < 20000; i++) sink += Math.sin(i); }
     private static void words() { for (int i = 1; i < 20000; i++) sink += Integer.toString(i).hashCode(); }
@@ -183,7 +177,7 @@ class ServerTest {
         EventQueue.invokeAndWait(() -> frame.setVisible(true));
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         try {
-            options().swing(true).stuckSeconds(1).install();
+            Icebase.configure().url(url).spool(dir.toString()).stuckSeconds(1).install();
             EventQueue.invokeLater(() -> {
                 entered.countDown();
                 work.accept(release);

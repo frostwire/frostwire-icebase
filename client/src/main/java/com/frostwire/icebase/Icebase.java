@@ -9,6 +9,9 @@ public final class Icebase {
     final Map<String,String> values = new HashMap<>();
     final Map<String,Object> fields = new HashMap<>();
 
+    String springName;
+    boolean web;
+
     private Icebase() {}
 
     /** Creates a configuration builder.
@@ -27,10 +30,14 @@ public final class Icebase {
     public void install() {
         synchronized (Icebase.class) {
             try {
-                if (active != null) return;
+                if (active != null) {
+                    if (web) active.web();
+                    return;
+                }
                 Config config = new Config(this);
                 if (config.url == null) return;
                 Reporter reporter = new Reporter(config);
+                reporter.managed = web;
                 reporter.start();
                 active = reporter;
             } catch (Throwable ignored) {}
@@ -118,7 +125,7 @@ public final class Icebase {
     public Icebase spool(String value) { return set("spool", value); }
 
     /** Sets the freeze threshold.
-     * @param value UI freeze threshold from 1 through 3600 seconds
+     * @param value Request or UI freeze threshold from 1 through 3600 seconds
      * @return this configuration
      */
     public Icebase stuckSeconds(int value) { return set("stuck.seconds", String.valueOf(value)); }
@@ -134,6 +141,62 @@ public final class Icebase {
      * @return this configuration
      */
     public Icebase preview(boolean value) { return set("preview", String.valueOf(value)); }
+
+    /** Discovers public executors after embedded server startup.
+     * @param server Tomcat, Jetty Server or Netty event loop group
+     */
+    public static void watchServer(Object server) { Containers.discover(server); }
+
+    /** Monitors a ThreadPoolExecutor, ForkJoinPool or supported container pool.
+     * @param pool running pool
+     */
+    public static void watchPool(Object pool) { watch(pool,false); }
+
+    /** Posts a small probe to a single-threaded event loop.
+     * @param loop one event loop, not a group
+     */
+    public static void watchEventLoop(java.util.concurrent.Executor loop) { watch(loop,true); }
+
+    private static void watch(Object target, boolean loop) {
+        try {
+            Reporter r = active;
+            if (r != null && r.resources != null) r.resources.add(target,loop);
+        } catch (Throwable ignored) {}
+    }
+
+    private static int filters;
+    private static boolean managed;
+
+    static synchronized void attach(Icebase options) {
+        if (filters++ == 0) managed = active == null || active.managed;
+        options.install();
+    }
+
+    static synchronized void detach() {
+        if (--filters == 0 && managed) stop();
+    }
+
+    static boolean serverInstalled() {
+        Reporter r = active;
+        return r != null && r.resources != null;
+    }
+
+    static Requests requests() {
+        Reporter r = active;
+        return r == null ? null : r.requests();
+    }
+
+    /** Excludes exact paths and trailing-star prefixes from stuck detection.
+     * @param value space-separated paths, up to sixteen
+     * @return this configuration
+     */
+    public Icebase excludePaths(String value) { return set("exclude.paths", value); }
+
+    /** Overrides server API detection.
+     * @param value true to enable the server adapter
+     * @return this configuration
+     */
+    public Icebase server(boolean value) { return set("server", String.valueOf(value)); }
 
     /** Overrides UI detection.
      * @param value true to request Swing monitoring, false to prevent it
