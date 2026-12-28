@@ -4,7 +4,7 @@
 repositories {
     maven { url = 'https://dl.frostwire.com/maven'; content { includeGroup 'com.frostwire' } }
 }
-dependencies { implementation 'com.frostwire:icebase-android:1.1.0' }
+dependencies { implementation 'com.frostwire:icebase-android:1.2.0' }
 ```
 
 The adapter is new: it is tested on emulated Android versions, not yet in a

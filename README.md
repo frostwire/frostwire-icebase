@@ -44,21 +44,20 @@ freezes on real people's computers. This version is a rewrite in [Blood](https:/
 
 Icebase replaces Crashlytics and release health. It has no push messages, no database, no screen or
 country statistics, and on purpose no way to count or follow people.
-The Java library is in FrostWire's Maven repository. The first download of the server comes with
-1.2.0: until then you build it yourself.
+Download the server from [frostwire.com/downloads](https://www.frostwire.com/downloads#icebase), for
+Linux, macOS and Windows. The Java library is in FrostWire's Maven repository.
 
 ## Try it
 
-With [Blood 0.0.25](docs/INGESTION.md):
+[Download it](https://www.frostwire.com/downloads#icebase), extract it and run
 
 ```sh
-make fetch
-make run
+./icebase run
 ```
 
 The first start prints the address of the dashboard, the user `admin`, a password and an MCP token.
-Everything stays in one folder. The program does the same without this checkout, on Linux, macOS and
-Windows: `icebase run`.
+Everything stays in the folder `icebase-data`. To build it yourself, get [Blood 0.0.25](docs/INGESTION.md)
+and use `make fetch` and `make run`.
 
 Then add [the library](docs/JAVA.md) to an app and point it at the server:
 
@@ -72,11 +71,10 @@ See the [Java guide](docs/JAVA.md).
 
 ## Install
 
-From this checkout, build for Linux with [Blood 0.0.25 and musl](docs/INGESTION.md#static-linux-builds).
-On the target server, run the matching program as root under systemd.
+On a Linux server with systemd:
 
 ```sh
-./icebase-linux-$(uname -m) setup
+curl -fsSL https://github.com/frostwire/frostwire-icebase/releases/latest/download/install.sh | sudo sh
 ```
 
 Press Enter for one Java app and local access. Save the generated password

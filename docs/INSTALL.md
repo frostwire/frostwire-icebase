@@ -10,36 +10,16 @@ you do not have a domain yet.
 
 ## One command
 
-There is **no server release yet**. Until the first one the [installer](../install.sh)
-finds nothing to download. For now, use a trusted local build on the
-server. From a checkout with the [build tools](INGESTION.md#static-linux-builds)
-installed, run
-
-```sh
-make linux
-```
-
-You should see two static programs named `icebase-linux-x86_64` and
-`icebase-linux-aarch64`. Copy the matching file to a private directory on
-your server if you built it elsewhere. From there run
-
-```sh
-./icebase-linux-$(uname -m) setup
-```
-
-You should see questions about applications, the address and the password.
-Press Enter for the defaults. Check the summary. Type `yes` to install.
-Any other answer except `y` cancels. Save the generated dashboard password
-and MCP token in a password manager. You see each only once.
-
-Once the first server release is out, the command is
-
 ```sh
 curl -fsSL https://github.com/frostwire/frostwire-icebase/releases/latest/download/install.sh | sh
 ```
 
-Expect a checksum confirmation and then the same questions. To accept every
-default without questions, for example from a script, run
+Expect a checksum confirmation, then questions about applications, the
+address and the password. Press Enter for the defaults. Check the summary. Type `yes` to install.
+Any other answer except `y` cancels. Save the generated dashboard password
+and MCP token in a password manager. You see each only once.
+
+To accept every default without questions, for example from a script, run
 
 ```sh
 curl -fsSL https://github.com/frostwire/frostwire-icebase/releases/latest/download/install.sh | sh -s -- --yes

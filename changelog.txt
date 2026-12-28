@@ -1,4 +1,4 @@
-1.2.0 UNRELEASED
+1.2.0 2026-12-28
 
   - The first release of the server: one program of about 3 MB, with SQLite inside, for Linux on x86_64 and aarch64,
     macOS on Apple Silicon and Intel, and Windows on x86_64. It takes crash and freeze reports and heartbeats, groups

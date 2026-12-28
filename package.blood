@@ -1,6 +1,6 @@
 Package {
     name: "icebase"
-    version: "1.1.0"
+    version: "1.2.0"
     entry: "icebase.main"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

@@ -7,7 +7,7 @@
        mavenCentral()
        maven { url = 'https://dl.frostwire.com/maven'; content { includeGroup 'com.frostwire' } }
    }
-   dependencies { implementation 'com.frostwire:icebase-client:1.1.0' }
+   dependencies { implementation 'com.frostwire:icebase-client:1.2.0' }
    ```
 2. Set `ICEBASE_URL=http://127.0.0.1:8787` for a local [server](INSTALL.md).
    Use HTTPS elsewhere. With the default server set `ICEBASE_APP=app` if
