@@ -104,6 +104,7 @@ pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
             let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
             let listener = open_port(port) ?? return fail_start("port $port is taken by another program")?
             defer std.sys.Net.close_quiet(move listener)
+            say("Icebase is listening on http://127.0.0.1:$port\n$SUPPORT")
             http.serve_on(listener, options, { _ => .Continue })?
             0
         }

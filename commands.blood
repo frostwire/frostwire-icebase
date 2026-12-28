@@ -17,6 +17,9 @@ const HELP: str = r#"Usage: icebase COMMAND
   help [COMMAND]                Show this guide
 "#
 
+// Shown with the guide and when the server starts.
+const SUPPORT: str = "Support development: https://www.frostwire.com/give"
+
 struct Options {
     command: str, root: str = "", domain: str = "", apps: str = "", dest: str = "",
     yes: bool = false, dry: bool = false, purge: bool = false, update: bool = false
@@ -91,7 +94,7 @@ fn screens(mut o: Options) -> bool needs { Native, std.sys.Stdio } {
 
 fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError } {
     if one(command,"help --help -h") || (args.get(1) ?? "")=="--help" {
-        std.sys.Stdio.write_out(std.bytes.of_str(HELP))?
+        std.sys.Stdio.write_out(std.bytes.of_str("$HELP\n$SUPPORT\n"))?
         return 0
     }
     if one(command,"compare copy-status") { return shadow_command(args,command=="copy-status") }

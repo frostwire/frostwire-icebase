@@ -168,8 +168,11 @@ def neutral_source():
     for names in re.findall(r'^(?:packages|reporters) = "([^"]+)"', sample, re.M):
         forbidden.update(name.rstrip(".:").split(".")[-1] for name in names.split())
     assert len(forbidden) >= 16
+    # Icebase's own project page, in one place. It is not a setting of the example.
+    support = "https://www.frostwire.com/give"
+    assert Path("commands.blood").read_text().count(support) == 1
     for path in [*Path(".").rglob("*.blood"), *Path("c").glob("*.[ch]"), JAVA]:
-        source = path.read_text().lower()
+        source = path.read_text().replace(support, "").lower()
         for word in forbidden:
             if len(word) <= 2:
                 assert not re.search(r"\b"+re.escape(word)+r"\b", source), (path, word)

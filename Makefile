@@ -36,6 +36,7 @@ parity: build
 	python3 tests/settings.py
 	python3 tests/server.py
 	python3 tests/restart.py
+	python3 tests/support.py
 	python3 tests/install.py
 
 gates: check test parity
