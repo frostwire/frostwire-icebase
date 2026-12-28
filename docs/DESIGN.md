@@ -83,14 +83,16 @@ With FrostWire's settings the parity tests have to pass unchanged.
 
 ## The Java library
 
-Most Java developers write server applications, so those come first. Desktop and Android are covered
-by the same small jar.
+Most Java developers write server applications, so the design starts there. Desktop and Android use
+the same core.
 
 ### Adding it
 
-One line in the build and one environment variable:
+One line in the build and one environment variable. The jar is in FrostWire's Maven repository:
 
 ```groovy
+repositories { maven { url 'https://dl.frostwire.com/maven' } }
+
 implementation 'com.frostwire:icebase-client:1.0.0'
 ```
 
@@ -154,6 +156,51 @@ or excluded by path pattern. The path itself is never sent, only the handler's c
 Virtual threads don't run out and don't show in all of the JVM's tools, so for them only
 `stuck_request`, `deadlock` where the JVM can see it, and pinning are reported.
 
+### Adapters
+
+The core knows how to group, limit, store and send. What it watches comes from adapters, and an
+application turns on only those it needs:
+
+| Adapter | Watches |
+|---|---|
+| `server` | Requests, event loops, pools, deadlocks, process stalls |
+| `swing` | The event dispatch thread |
+| `android` | The main thread, crashes, and why the system ended the last run |
+
+They are found by what is on the class path, so there is still one line in the build. The three are
+drawn from what FrostWire's desktop application already does in production:
+
+| In FrostWire | Becomes |
+|---|---|
+| Reports are written to a folder first and sent later, so a crash while offline isn't lost | Core |
+| Equal reports are held back, with a limit for each kind | Core |
+| A heartbeat each minute with a random number for this run | Core |
+| Event dispatch thread sampling, with the CPU and collector figures that explain a stall | `swing`, and the figures for all |
+| The opt-out setting | Core |
+| Font, warm-up and search index details | FrostWire's own extra fields |
+
+**FrostWire Desktop will use the `swing` adapter** instead of its own reporter when the servers are
+switched. Versions that are already installed keep sending today's format, so the server has to accept
+both for as long as they are in use.
+
+### Android
+
+The aim is that an application can do without Firebase:
+
+| Firebase | Icebase |
+|---|---|
+| Crashes | Uncaught exceptions, stored and sent at the next start |
+| "Application not responding" | Android's own record of how the last run ended (Android 11 and later); a watcher of the main thread before that |
+| Native crashes | The same record includes the native stack from Android 12; earlier versions are not covered |
+| Custom values and log lines | Declared extra fields only. No free text |
+| Readable stacks after R8 | The mapping file is uploaded once per build, and the server translates the stacks |
+| Active users | Active sessions. There is no identifier, so people can't be counted, and that is on purpose |
+| Countries, devices, screens, funnels | Not covered |
+
+It works without Google's services, and sends nothing to anyone but your own server. It comes after
+the server and desktop adapters are proven. FrostWire for Android keeps Firebase until both have run
+side by side in a release and the counts agree.
+
 ### Counting
 
 Crash-free sessions suit an application that people open and close. A server runs for weeks, so its
@@ -201,9 +248,10 @@ its cryptography has not been audited. So:
 4. The dashboard
 5. Settings for applications other than FrostWire
 6. `setup`, `doctor`, `backup`, the install script and the server guide
-7. The Java library: servers and Spring Boot first, then Swing, then Android
+7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot
 8. FrostWire's own server: a shadow first, then the switch (see below)
-9. This repository becomes public, and the first release
+9. This repository becomes public, and the first release: packages for the server, the jar on dl.frostwire.com
+10. The `android` adapter, first beside Firebase in FrostWire and then instead of it
 
 Steps 3 and 7 can overlap.
 
