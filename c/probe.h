@@ -17,13 +17,19 @@ static int local_connection(int port) {
     return fd;
 }
 
-// Type=exec reports success before the new process binds its socket.
+// Type=exec reports success before the new process binds its socket. Another program
+// may hold the port, so the answer has to be ours: reports are posted, never fetched.
 int icebase_ready(int port) {
     if (testing) return 1;
-    for (int i=0;i<30;i++) {
+    const char *ask="GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    for (int i=0;i<40;i++) {
         usleep(100000);
         int fd=local_connection(port);
-        if (fd>=0) { close(fd); return 1; }
+        if (fd<0) continue;
+        char buf[14]={0};
+        int ok=write_all(fd,ask,strlen(ask)) && read(fd,buf,13)==13 && !strncmp(buf,"HTTP/1.1 405 ",13);
+        close(fd);
+        if (ok) return 1;
     }
     return 0;
 }

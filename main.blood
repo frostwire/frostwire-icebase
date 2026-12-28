@@ -68,6 +68,19 @@ fn fail_start(reason: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError
     1
 }
 
+// On Linux the port stays taken for some milliseconds after a server that used io_uring
+// has ended (blood issue 5885), so a restart has to try again.
+fn open_port(port: u16) -> Option<std.os.Fd> needs { std.sys.Net, std.sys.Clock } {
+    for _i in 0..40 {
+        match try http.listen(port) {
+            .Ok(listener) => return .Some(move listener)
+            .Err(_) => ()
+        }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    .None
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, Native } {
         let args = std.os.args()
@@ -89,7 +102,9 @@ pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
             if port == 0 { return fail_start("ICEBASE_PORT: expected integer 1..65535")? }
             if check { return 0 }
             let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
-            http.serve_with(port, options, { _ => .Continue })?
+            let listener = open_port(port) ?? return fail_start("port $port is taken by another program")?
+            defer std.sys.Net.close_quiet(move listener)
+            http.serve_on(listener, options, { _ => .Continue })?
             0
         }
     }
