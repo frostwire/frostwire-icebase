@@ -68,6 +68,8 @@ class ServerTest extends LiveServer {
         serve();
         child("heap");
         child("stack");
+        // A dying process waits a moment for its report to be sent. The next start sends what is left.
+        options().install();
         await(() -> reports().contains("OutOfMemoryError") && reports().contains("StackOverflowError"));
         assertEquals("2", query("icebase", "SELECT count(*) FROM reports"));
     }
