@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Tests the static program that is released, not a separate build.
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz
+      BLOOD_SHA256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "$BLOOD_URL"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.local/share/blood/0.0.25"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP"
+          cp -R "$(dirname "$(find "$RUNNER_TEMP" -type f -name blood | head -1)")/." "$HOME/.local/share/blood/0.0.25/"
+      - name: Install musl and lld
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-dev lld
+      - name: Build the static program
+        run: |
+          make linux-x86_64
+          file icebase-linux-x86_64 | grep 'statically linked'
+          cp icebase-linux-x86_64 icebase
+      - name: Gates
+        run: make gates
