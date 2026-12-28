@@ -24,7 +24,9 @@ check the installation. The download address is still a placeholder.
 Use the application id shown by setup as `platform`. With defaults it is
 `app`. Send JSON reports to `POST /` and heartbeats to `POST /presence.php`.
 Use a fresh random session id on each launch. Use HTTPS for remote apps.
-The Java client library is planned. For now use the
+The [Java client](docs/JAVA.md) catches crashes and detects Swing freezes.
+Spring integration, server freeze detection and Android come later.
+For other clients see the
 [wire format](docs/PARITY.md) and [application settings](docs/SETTINGS.md).
 
 [Installation, HTTPS and backups](docs/INSTALL.md) ·

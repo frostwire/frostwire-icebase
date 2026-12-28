@@ -45,3 +45,24 @@ linux-x86_64 linux-aarch64: linux-%: version
 	if test -d "$$root/musl-$*"; then root="$$root/musl-$*"; fi; \
 	BLOOD_CPU=generic BLOOD_MUSL_SYSROOT="$$root" $(BLOOD) build icebase.main --release --frozen \
 	    --target $*-linux-musl -o icebase-linux-$*
+
+.PHONY: client client-test client-smoke
+GRADLE ?= ./gradlew
+client:
+	cd client && $(GRADLE) publishClientPublicationToFolderRepository
+
+client-test: build
+	cd client && $(GRADLE) test javadoc
+
+# The jar on another JDK: make client-smoke SMOKE_JDK=/path/to/jdk8
+SMOKE := client/build/smoke
+client-smoke: client
+	mkdir -p $(SMOKE)
+	"$(SMOKE_JDK)/bin/javac" -cp client/build/libs/icebase-client-1.0.0.jar -d $(SMOKE) client/src/smoke/Smoke.java
+	! "$(SMOKE_JDK)/bin/java" -Djava.awt.headless=true -cp client/build/libs/icebase-client-1.0.0.jar:$(SMOKE) Smoke 2>$(SMOKE)/log
+	grep '"exception_class":"java.lang.IllegalStateException"' $(SMOKE)/log
+	grep 'Exception in thread "main"' $(SMOKE)/log
+
+ifneq ($(shell javac -version 2>/dev/null || test -x "$(JAVA_HOME)/bin/javac" && echo yes),)
+gates: client-test
+endif

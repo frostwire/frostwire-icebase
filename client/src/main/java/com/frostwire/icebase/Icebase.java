@@ -1,0 +1,155 @@
+package com.frostwire.icebase;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** Process-wide crash reporting. Configure before starting, once per JVM. */
+public final class Icebase {
+    private static volatile Reporter active;
+    final Map<String,String> values = new HashMap<>();
+    final Map<String,Object> fields = new HashMap<>();
+
+    private Icebase() {}
+
+    /** Creates a configuration builder.
+     * @return a new configuration with no overrides */
+    public static Icebase configure() { return new Icebase(); }
+
+    /** Starts from properties and environment. Repeated starts are harmless. */
+    public static void start() { configure().install(); }
+
+    /** Java agent entry point. Does not transform classes.
+     * @param ignored agent options are unused
+     */
+    public static void premain(String ignored) { start(); }
+
+    /** Starts with these overrides. Without a valid URL nothing is installed. */
+    public void install() {
+        synchronized (Icebase.class) {
+            try {
+                if (active != null) return;
+                Config config = new Config(this);
+                if (config.url == null) return;
+                Reporter reporter = new Reporter(config);
+                reporter.start();
+                active = reporter;
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** Queues a caught failure without waiting for storage or delivery.
+     * @param failure throwable to examine asynchronously, or null to ignore
+     */
+    public static void report(Throwable failure) {
+        try {
+            Reporter r = active;
+            if (r != null) r.offer(failure);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Changes consent. Disabling discards pending reports on the worker.
+     * @param enabled true to allow future reporting
+     */
+    public static void setEnabled(boolean enabled) {
+        try {
+            Reporter r = active;
+            if (r != null) r.enable(enabled);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Restores the previous handler and requests a bounded local flush. */
+    public static synchronized void stop() {
+        Reporter r = active;
+        active = null;
+        try { if (r != null) r.stop(); } catch (Throwable ignored) {}
+    }
+
+    private Icebase set(String name, String value) {
+        values.put(name, value == null ? "" : value);
+        return this;
+    }
+
+    /** Sets the server address.
+     * @param value HTTPS origin or loopback HTTP origin
+     * @return this configuration
+     */
+    public Icebase url(String value) { return set("url", value); }
+
+    /** Selects an application.
+     * @param value registered application id
+     * @return this configuration
+     */
+    public Icebase app(String value) { return set("app", value); }
+
+    /** Sets the application version.
+     * @param value release token
+     * @return this configuration
+     */
+    public Icebase version(String value) { return set("version", value); }
+
+    /** Sets the build identifier.
+     * @param value build token
+     * @return this configuration
+     */
+    public Icebase build(String value) { return set("build", value); }
+
+    /** Identifies application frames.
+     * @param value space-separated own package prefixes ending in dots
+     * @return this configuration
+     */
+    public Icebase packages(String value) { return set("packages", value); }
+
+    /** Separates deployments on disk.
+     * @param value local deployment label for queue isolation
+     * @return this configuration
+     */
+    public Icebase environment(String value) { return set("environment", value); }
+
+    /** Configures proxy authentication.
+     * @param value optional bearer credential for a reverse proxy
+     * @return this configuration
+     */
+    public Icebase key(String value) { return set("key", value); }
+
+    /** Selects the spool location.
+     * @param value private parent directory for queued reports
+     * @return this configuration
+     */
+    public Icebase spool(String value) { return set("spool", value); }
+
+    /** Sets the freeze threshold.
+     * @param value UI freeze threshold from 1 through 3600 seconds
+     * @return this configuration
+     */
+    public Icebase stuckSeconds(int value) { return set("stuck.seconds", String.valueOf(value)); }
+
+    /** Sets initial consent.
+     * @param value initial reporting consent
+     * @return this configuration
+     */
+    public Icebase enabled(boolean value) { return set("enabled", String.valueOf(value)); }
+
+    /** Controls local preview.
+     * @param value true for JSON on standard error only
+     * @return this configuration
+     */
+    public Icebase preview(boolean value) { return set("preview", String.valueOf(value)); }
+
+    /** Overrides UI detection.
+     * @param value true to request Swing monitoring, false to prevent it
+     * @return this configuration
+     */
+    public Icebase swing(boolean value) { return set("swing", String.valueOf(value)); }
+
+    /** Declares a fixed field also registered in the server configuration.
+     * @param name lowercase field name
+     * @param value Boolean, nonnegative Integer or Long, or a short enum token
+     * @return this configuration
+     */
+    public Icebase field(String name, Object value) {
+        if (Config.allowed(name, value) && (fields.size() < 16 || fields.containsKey(name)))
+            fields.put(name, value);
+        else Config.warn("field");
+        return this;
+    }
+}

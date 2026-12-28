@@ -1,0 +1,52 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+group = 'com.frostwire'
+version = '1.0.0'
+
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+compileJava.options.release = 8
+compileJava.options.compilerArgs.add("-Xlint:-options")
+compileTestJava.options.release = 17
+javadoc {
+    options.addStringOption('-release', '8')
+    options.addBooleanOption('Xdoclint:all', true)
+    options.addBooleanOption('Werror', true)
+}
+jar {
+    manifest.attributes('Automatic-Module-Name': 'com.frostwire.icebase',
+                        'Premain-Class': 'com.frostwire.icebase.Icebase')
+}
+publishing {
+    publications {
+        client(MavenPublication) {
+            from components.java
+            pom { licenses { license {
+                name = 'MIT License'
+                url = 'https://opensource.org/licenses/MIT'
+            } } }
+        }
+    }
+    repositories { maven { name = 'folder'; url = layout.buildDirectory.dir('repo') } }
+}
+tasks.withType(PublishToMavenLocal).configureEach { enabled = false }
+
+repositories { mavenCentral() }
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.14.4'
+}
+test {
+    useJUnitPlatform()
+    dependsOn jar
+    systemProperty 'client.jar', jar.archiveFile.get().asFile
+    environment.keySet().removeIf { it.startsWith('ICEBASE_') }
+    outputs.upToDateWhen { false }
+    testLogging { events 'skipped', 'failed'; exceptionFormat = 'full' }
+}

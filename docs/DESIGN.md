@@ -8,7 +8,7 @@ It already works for FrostWire, written in PHP. This project is the rewrite in
 [Blood](https://github.com/anomalyco/blood), for every Java developer.
 
 [Reports, presence, MCP and the dashboard](INGESTION.md) and
-[application settings](SETTINGS.md) are implemented. [Setup](INSTALL.md) is available. The Java library is planned.
+[application settings](SETTINGS.md) are implemented. [Setup](INSTALL.md) is available. The [Java core and Swing adapter](JAVA.md) are available locally.
 
 ## Goals
 
@@ -89,7 +89,7 @@ the same core.
 
 ### Adding it
 
-One line in the build and one environment variable. The jar is in FrostWire's Maven repository:
+One line in the build and one environment variable. The planned public release will use FrostWire's Maven repository. For now use the [local build](JAVA.md).
 
 ```groovy
 repositories { maven { url 'https://dl.frostwire.com/maven' } }
@@ -101,7 +101,7 @@ implementation 'com.frostwire:icebase-client:1.0.0'
 ICEBASE_URL=https://icebase.example.com
 ```
 
-With Spring Boot nothing else is needed. Other applications call `Icebase.start()` first thing in
+Spring Boot auto-configuration comes later. Applications call `Icebase.start()` first thing in
 `main`. Without changing the build at all, the same jar works as an agent:
 
 ```sh

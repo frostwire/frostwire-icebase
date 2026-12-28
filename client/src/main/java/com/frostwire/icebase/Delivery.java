@@ -1,0 +1,70 @@
+package com.frostwire.icebase;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+// Only the daemon touches disk, backoff state and pending payloads.
+final class Delivery {
+    private final Transport transport;
+    private final Spool spool;
+    private final boolean preview;
+    private long nextSend = Long.MIN_VALUE;
+    private int retries;
+    private String fallback;
+
+    Delivery(Config config) throws Exception {
+        transport = new Transport(config);
+        spool = new Spool(config);
+        preview = config.preview;
+    }
+
+    void cancel() { transport.cancel(); }
+
+    void clear() {
+        spool.clear();
+        fallback = null;
+        retries = 0;
+        nextSend = Long.MIN_VALUE;
+        transport.resume();
+    }
+
+    void store(String json) {
+        if (preview) {
+            System.err.println(json);
+            return;
+        }
+        try { spool.save(json); }
+        catch (Exception failure) { fallback = json; }
+        if (retries == 0) nextSend = Long.MIN_VALUE;
+    }
+
+    boolean beat(String json) {
+        if (preview) {
+            System.err.println(json);
+            return true;
+        }
+        try { return transport.post(json, true); }
+        catch (Exception ignored) { return false; }
+    }
+
+    void send(long now) {
+        if (preview || now < nextSend) return;
+        try {
+            Path file = fallback == null ? spool.first() : null;
+            String data = file == null ? fallback : spool.read(file);
+            if (file == null && data == null) {
+                nextSend = Long.MAX_VALUE;
+                return;
+            }
+            if (data == null || transport.post(data, false)) {
+                if (file != null) Files.deleteIfExists(file);
+                else fallback = null;
+                retries = 0;
+                nextSend = now + 100;
+                return;
+            }
+        } catch (Exception ignored) {}
+        nextSend = System.nanoTime() / 1000000L + Limits.delay(retries);
+        retries = Math.min(8, retries + 1);
+    }
+}

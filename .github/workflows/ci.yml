@@ -42,4 +42,6 @@ jobs:
           file icebase-linux-x86_64 | grep 'statically linked'
           cp icebase-linux-x86_64 icebase
       - name: Gates
-        run: make gates
+        run: xvfb-run -a make gates
+      - name: The Java library on Java 8
+        run: make client-smoke SMOKE_JDK="$JAVA_HOME_8_X64"

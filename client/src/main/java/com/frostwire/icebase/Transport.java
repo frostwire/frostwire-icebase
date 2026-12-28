@@ -1,0 +1,84 @@
+package com.frostwire.icebase;
+
+import java.io.*;
+import java.net.*;
+import javax.net.ssl.*;
+import static java.nio.charset.StandardCharsets.US_ASCII;
+
+// A single fixed HTTP exchange avoids global cookie handlers, proxies and redirects.
+final class Transport {
+    private final Config config;
+    private volatile Socket current;
+    private volatile boolean cancelled;
+
+    Transport(Config config) { this.config = config; }
+
+    void resume() { cancelled = false; }
+
+    void cancel() {
+        cancelled = true;
+        Socket socket = current;
+        try { if (socket != null) socket.close(); } catch (IOException ignored) {}
+    }
+
+    boolean post(String json, boolean beat) throws IOException {
+        URI u = config.url;
+        boolean secure = "https".equals(u.getScheme());
+        int port = u.getPort() < 0 ? (secure ? 443 : 80) : u.getPort();
+        String host = u.getHost();
+        String path = beat ? "/presence.php" : "/";
+        String auth = config.key.isEmpty() ? "" : "Authorization: Bearer " + config.key + "\r\n";
+        byte[] req = ("POST " + path + " HTTP/1.0\r\nHost: " + u.getAuthority() + "\r\n"
+            + "Content-Type: application/json\r\nConnection: close\r\n" + auth
+            + "Content-Length: " + json.length() + "\r\n\r\n" + json).getBytes(US_ASCII);
+        try (Socket raw = new Socket(Proxy.NO_PROXY)) {
+            current = raw;
+            if (cancelled) return false;
+            String address = !secure && "localhost".equalsIgnoreCase(host) ? "127.0.0.1" : host;
+            raw.connect(new InetSocketAddress(address, port), 800);
+            raw.setSoTimeout(800);
+            try (Socket s = secure ? tls(raw, host, port) : raw) {
+                s.getOutputStream().write(req);
+                return accepted(new BufferedInputStream(s.getInputStream()), beat ? 200 : 202);
+            }
+        } finally { current = null; }
+    }
+
+    private static Socket tls(Socket raw, String host, int port) throws IOException {
+        SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+        SSLSocket ssl = (SSLSocket) factory.createSocket(raw, host, port, true);
+        SSLParameters params = ssl.getSSLParameters();
+        params.setEndpointIdentificationAlgorithm("HTTPS");
+        ssl.setSSLParameters(params);
+        ssl.startHandshake();
+        return ssl;
+    }
+
+    static boolean accepted(InputStream in, int status) throws IOException {
+        long start = System.nanoTime();
+        StringBuilder headers = new StringBuilder();
+        while (headers.length() < 8192 && System.nanoTime() - start < 1200000000L) {
+            int b = in.read();
+            if (b < 0) return false;
+            headers.append((char)b);
+            int n = headers.length();
+            if (b != '\n' || n < 4 || !headers.substring(n - 4).equals("\r\n\r\n")) continue;
+            String h = headers.toString();
+            // Permanent payload errors must not jam the entire queue.
+            if (h.startsWith("HTTP/1.0 400 ") || h.startsWith("HTTP/1.1 400 ")) return true;
+            if (!h.startsWith("HTTP/1.0 " + status + " ") && !h.startsWith("HTTP/1.1 " + status + " ")) return false;
+            boolean length = false;
+            for (String header : h.split("\\r\\n")) {
+                if (header.regionMatches(true, 0, "Transfer-Encoding:", 0, 18)) return false;
+                if (header.regionMatches(true, 0, "Content-Length:", 0, 15)) {
+                    if (length || !header.substring(15).trim().equals("17")) return false;
+                    length = true;
+                }
+            }
+            for (byte expected : "{\"accepted\":true}".getBytes(US_ASCII))
+                if (in.read() != expected || System.nanoTime() - start > 1500000000L) return false;
+            return length || in.read() < 0;
+        }
+        return false;
+    }
+}

@@ -1,0 +1,119 @@
+package com.frostwire.icebase;
+
+import java.net.URI;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.jar.*;
+
+final class Config {
+    private static final Set<String> warnings = new HashSet<>();
+    private static final String TOKEN = "[A-Za-z0-9_.-]{1,32}";
+    private static final String RESERVED = " schema_version report_type platform app_version app_build report_nonce "
+        + "uptime_s stack_frames os_arch os_name os_version runtime_version jre_version java_vendor cpu_count "
+        + "max_memory_mb memory_bucket thread_count thread_peak heap_used_mb thread_stack_mb thread_groups "
+        + "missed_heartbeats exception_class cause_class cause_frames missing_class oom_kind violation_class "
+        + "violation_count gc_count gc_window_ms gc_time_ms edt_cpu_ms process_cpu_ms system_cpu_pct phys_free_mb "
+        + "cpu_threads process operation stalled_ms panic_file panic_line panic_kind session_id crash_reports stall_reports ";
+
+    final URI url;
+    final String app, version, build, environment, key, spool, swing;
+    final String[] packages;
+    final int threshold;
+    final boolean enabled, preview;
+    final Map<String,Object> fields;
+    private final Map<String,String> overrides;
+
+    Config(Icebase options) {
+        overrides = new HashMap<>(options.values);
+        fields = new HashMap<>(options.fields);
+        url = origin(value("url", null));
+        String[] main = url == null ? new String[3] : mainInfo();
+        app = checked("app", System.getProperty("spring.application.name", main[1]),
+            "(?!(?:all|other|unknown|default)$)[a-z][a-z0-9_-]{0,31}", "app");
+        version = checked("version", main[2], "(?!unknown$)" + TOKEN, "0");
+        build = checked("build", null, "(?!unknown$)" + TOKEN, "0");
+        environment = checked("environment", null, TOKEN, "production");
+        key = checked("key", null, "[a-zA-Z0-9._~+/=-]{1,256}", "");
+        String prefixes = checked("packages", main[0],
+            "[a-zA-Z_$][a-zA-Z0-9_$.]{0,126}\\.( [a-zA-Z_$][a-zA-Z0-9_$.]{0,126}\\.){0,15}", "");
+        packages = prefixes.isEmpty() ? new String[0] : prefixes.split(" ");
+        spool = checked("spool", null, "[^\\p{Cntrl}]{1,4096}",
+            Paths.get(System.getProperty("user.home"), ".icebase").toString());
+        swing = checked("swing", null, "true|false|auto", "auto");
+        enabled = Boolean.parseBoolean(checked("enabled", "true", "true|false", "false"));
+        preview = Boolean.parseBoolean(checked("preview", "false", "true|false", "true"));
+        int seconds = Integer.parseInt(checked("stuck.seconds", null, "[1-9][0-9]{0,3}", "5"));
+        if (seconds > 3600) { warn("stuck.seconds"); seconds = 5; }
+        threshold = seconds * 1000;
+    }
+
+    private String value(String name, String fallback) {
+        String prop = "icebase." + name;
+        String env = prop.replace('.', '_').toUpperCase(Locale.ROOT);
+        return overrides.getOrDefault(name, System.getProperty(prop, System.getenv().getOrDefault(env, fallback)));
+    }
+
+    private String checked(String name, String initial, String pattern, String fallback) {
+        String s = value(name, initial);
+        if (s == null) return fallback;
+        if (s.length() <= 4096 && s.matches(pattern)) return s;
+        warn(name);
+        return fallback;
+    }
+
+    static synchronized void warn(String name) {
+        try {
+            if (warnings.add(name)) System.err.println("Icebase: invalid icebase." + name);
+        } catch (Throwable ignored) {}
+    }
+
+    static URI origin(String s) {
+        if (s == null) return null;
+        try {
+            if (s.length() > 512) throw new IllegalArgumentException();
+            URI u = URI.create(s);
+            String h = u.getHost();
+            if (h != null && u.getUserInfo() == null && u.getQuery() == null && u.getFragment() == null
+                && u.getPort() != 0 && u.getPort() <= 65535 && u.getPath().matches("/?")
+                && ("https".equals(u.getScheme()) || ("http".equals(u.getScheme())
+                && ("127.0.0.1".equals(h) || "[::1]".equals(h) || "localhost".equalsIgnoreCase(h))))) return u;
+        } catch (RuntimeException ignored) {}
+        warn("url");
+        return null;
+    }
+
+    static boolean allowed(String k, Object v) {
+        if (k == null || !k.matches("[a-z][a-z0-9_]{0,47}") || RESERVED.contains(" " + k + " ")) return false;
+        if (v instanceof Long || v instanceof Integer) {
+            long n = ((Number)v).longValue();
+            return n >= 0 && n <= (1L << 40);
+        }
+        return v instanceof Boolean || (v instanceof String && ((String)v).matches(TOKEN));
+    }
+
+    private static String[] mainInfo() {
+        String[] result = new String[3];
+        try {
+            String name = System.getProperty("sun.java.command", "").split(" ", 2)[0];
+            if (name.endsWith(".jar")) {
+                try (JarFile jar = new JarFile(name)) {
+                    Attributes a = jar.getManifest().getMainAttributes();
+                    name = a.getValue("Main-Class");
+                    result[1] = a.getValue("Implementation-Title");
+                    result[2] = a.getValue("Implementation-Version");
+                }
+            } else {
+                for (StackTraceElement f : new Throwable().getStackTrace())
+                    if ("main".equals(f.getMethodName())) name = f.getClassName();
+                name = name.substring(name.lastIndexOf('/') + 1);
+                Package p = Class.forName(name, false, ClassLoader.getSystemClassLoader()).getPackage();
+                if (p != null) {
+                    result[1] = p.getImplementationTitle();
+                    result[2] = p.getImplementationVersion();
+                }
+            }
+            if (name.lastIndexOf('.') > 0) result[0] = name.substring(0, name.lastIndexOf('.') + 1);
+        } catch (Throwable ignored) {}
+        return result;
+    }
+}
