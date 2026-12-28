@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 8 188 254" role="img" aria-label="Icebase">
+  <polygon points="62,196 96,18 128,78 104,150" fill="#7fd4f7" stroke="#7fd4f7" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="62,196 104,150 128,78 140,120 92,214" fill="#4db8ec" stroke="#4db8ec" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="140,120 172,62 178,132" fill="#a9e4fb" stroke="#a9e4fb" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="172,62 206,196 178,132" fill="#2f9fe0" stroke="#2f9fe0" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="140,120 178,132 206,196 150,170" fill="#5cc3f1" stroke="#5cc3f1" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="62,196 92,214 140,120 150,170 134,252" fill="#1f86cf" stroke="#1f86cf" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="62,196 134,252 92,214" fill="#1668ad" stroke="#1668ad" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="150,170 206,196 134,252" fill="#0f4f8f" stroke="#0f4f8f" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="92,214 140,120 150,170 134,252" fill="#2f9fe0" stroke="#2f9fe0" stroke-width=".8" stroke-linejoin="round"/>
+  <polygon points="112,206 140,150 146,182 134,226" fill="#d8f4ff" stroke="#d8f4ff" stroke-width=".8" stroke-linejoin="round"/>
+</svg>

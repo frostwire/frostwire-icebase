@@ -1,9 +1,70 @@
-# Icebase
+<p align="center"><img src="logo/icebase.svg" alt="Icebase: a flame made of ice" width="170"></p>
 
-Icebase groups anonymous crash and freeze reports into issues. A dashboard
-shows which releases are affected and how many apps are running. A coding
-agent can read and manage issues through MCP. One program serves all three
-interfaces and stores the data in SQLite on your own Linux server.
+<h1 align="center">Icebase</h1>
+
+<p align="center"><b>Know when your Java app breaks. Without telling Google who uses it.</b></p>
+
+<p align="center">
+<a href="https://github.com/frostwire/frostwire-icebase/actions/workflows/ci.yml"><img src="https://github.com/frostwire/frostwire-icebase/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+Your app crashed on somebody's computer last night. To find out why, you shouldn't have to hand
+an advertising company a list of everyone who runs it.
+
+Icebase is the open source, self-hosted alternative to Firebase's crash reporting and release
+monitoring, made for Java developers. Desktop, server and Android, on one dashboard, on a machine
+you own. Your users' data goes to you and nobody else.
+
+- **Crashes, grouped.** A thousand reports of one bug are one issue. Close it, and it reopens by
+  itself if a newer build still has the bug.
+- **Freezes, explained.** A stuck window, a stuck request, a blocked event loop, an exhausted thread
+  pool, a deadlock: you get the stack that is holding things up.
+- **Releases, compared.** How many sessions run each version right now, and how many of them are
+  free of crashes and freezes.
+- **Nothing to leak.** Reports have no user, no device id, no address and no exception message.
+  Sessions are random numbers that end with the run. What was never collected can't be sold,
+  stolen or subpoenaed.
+- **Your coding agent can read it.** A built-in MCP server lets it look up an issue, read the stack
+  and close the issue once it is fixed.
+- **One small program.** About 3 MB, with SQLite inside. No PHP, no Redis, no cloud account, no
+  bill that grows with your users.
+
+It comes from [FrostWire](https://www.frostwire.com), where it has been catching crashes and
+freezes on real people's computers. This version is a rewrite in [Blood](https://github.com/anomalyco/blood).
+
+## What works today
+
+| Your app | Icebase server | Java library |
+| --- | --- | --- |
+| Server: Spring Boot 2.7 to 4, servlets, Netty | yes | yes |
+| Desktop: Swing | yes | yes |
+| Android | yes | not yet, send the [JSON reports](docs/PARITY.md) yourself |
+| Native programs, such as Rust | yes | not needed, send the [JSON reports](docs/PARITY.md) |
+
+Icebase replaces Crashlytics and release health. It has no push messages, no database, no screen or
+country statistics, and on purpose no way to count or follow people.
+There is no public download yet: for now you build it yourself.
+
+## Try it
+
+You need [Blood 0.0.25](docs/INGESTION.md) and `htpasswd`.
+
+```sh
+make fetch
+make run
+```
+
+It prints the address of the dashboard, the user `admin` and a password made for this checkout.
+Then point an app at it:
+
+```sh
+export ICEBASE_URL=http://127.0.0.1:8787 ICEBASE_APP=app
+```
+
+Spring Boot and servlet containers need nothing more than the jar. Other programs call
+`Icebase.start()` first in `main`. The jar runs on Java 8 and later and brings no dependencies.
+See the [Java guide](docs/JAVA.md).
 
 ## Install
 
@@ -16,19 +77,21 @@ On the target server, run the matching program as root under systemd.
 
 Press Enter for one Java app and local access. Save the generated password
 and token when they appear. Sign in as **admin** at
-`http://127.0.0.1:8787/admin.php` on that server. Run `icebase doctor` to
+`http://127.0.0.1:8787/admin` on that server. Run `icebase doctor` to
 check the installation. The download address is still a placeholder.
 
 ## Connect an app
 
 Use the application id shown by setup as `platform`. With defaults it is
-`app`. Send JSON reports to `POST /` and heartbeats to `POST /presence.php`.
+`app`. Send JSON reports to `POST /` and heartbeats to `POST /presence`.
 Use a fresh random session id on each launch. Use HTTPS for remote apps.
 The [Java client](docs/JAVA.md) catches crashes and detects Swing freezes.
-Spring integration, server freeze detection and Android come later.
+It also watches Spring Boot and servlet applications. Android comes later.
 For other clients see the
 [wire format](docs/PARITY.md) and [application settings](docs/SETTINGS.md).
 
 [Installation, HTTPS and backups](docs/INSTALL.md) ·
 [Server and MCP](docs/INGESTION.md) · [Shadow and compare](docs/SHADOW.md) · [Design](docs/DESIGN.md) ·
-[Dependencies](DEPENDENCIES.md) · [MIT license](LICENSE)
+[Dependencies](DEPENDENCIES.md) · [For coding agents](AGENTS.md) · [MIT license](LICENSE)
+
+Firebase and Crashlytics are trademarks of Google. Icebase is not affiliated with Google.
