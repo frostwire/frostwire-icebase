@@ -273,8 +273,8 @@ What it means for the build:
 3. Reports, heartbeat and MCP (done)
 4. The dashboard (done)
 5. Application settings (done)
-6. `setup`, `doctor`, `backup`, the install script and the server guide
-7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot
+6. `setup`, `doctor`, `backup`, the install script and the server guide (done)
+7. The Java library: the core and the `swing` adapter from FrostWire's experience, then `server` and Spring Boot (core and `swing` done)
 8. FrostWire's own server: a shadow first, then the switch (see below)
 9. This repository becomes public, and the first release: packages for the server, the jar on dl.frostwire.com
 10. The `android` adapter, first beside Firebase in FrostWire and then instead of it
