@@ -240,10 +240,34 @@ its cryptography has not been audited. So:
 - **The parity tests don't care about the language.** If Blood doesn't work out, they and the design
   are worth the same for another one.
 
+### The trial
+
+Step 2 below, done on 2026-12-27 with Blood 0.0.25: a small server that takes reports, stores them in
+SQLite 3.55 and checks a PHP password hash. It is one static Linux program of 2 MB. Measured in an
+arm64 container on a Mac, not yet on an x86-64 server:
+
+| | |
+|---|---|
+| Memory when idle | 4 MB |
+| Memory after 20,000 reports of 4 KB | 9 MB |
+| Time for these over 8 connections, each stored on its own | 1.4 s |
+| One password check at cost 10, during which nothing else is answered | 49 ms |
+
+Hashes that PHP made (`$2y$`) work with musl's `crypt()`. Bodies that are too large, broken UTF-8, JSON
+nested 60,000 deep and an unusable hash each got a clean refusal, and 500 uploads that never finished
+delayed nobody. Real reports take more work than this, so the numbers are a lower bound.
+
+What it means for the build:
+
+- Building for Linux needs musl's headers and static libraries: `musl-dev` on Ubuntu.
+- `SIGTERM` ends the process at once. That is safe with SQLite, but a report being received is lost, and
+  the application has to send it again.
+- The server has one thread, so sign-in attempts need a limit before the password is checked.
+
 ## Order of work
 
 1. Parity tests that pass against the PHP server
-2. A trial of the risky parts: SQLite, password hashes and HTTP in one static Linux program, with memory and speed measured
+2. A trial of the risky parts: SQLite, password hashes and HTTP in one static Linux program, with memory and speed measured (done, see above)
 3. Reports, heartbeat and MCP
 4. The dashboard
 5. Settings for applications other than FrostWire
