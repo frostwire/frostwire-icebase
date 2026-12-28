@@ -1,7 +1,7 @@
 # Icebase design
 
-Icebase is a server you run yourself. Java applications send it anonymous reports of crashes and
-frozen windows, and a heartbeat that says how many copies are running. It groups the reports into
+Icebase is a server you run yourself. Java applications, on servers and on desktops, send it
+anonymous reports of errors, crashes and freezes, and a heartbeat that says how many are running. It groups the reports into
 issues, shows them on a dashboard, and gives them to coding agents through MCP.
 
 It already works for FrostWire, written in PHP. This project is the rewrite in
@@ -23,7 +23,7 @@ Status: design. No server code exists yet.
 | Part | What it is |
 |---|---|
 | `icebase` | One program: the server, the setup and the administration commands |
-| `icebase-client` | A Java library without dependencies that catches, groups, limits and sends reports |
+| `icebase-client` | One small jar without dependencies that catches, groups, limits and sends reports |
 | `tests/parity` | The tests that both servers have to pass |
 
 ## Installation
@@ -83,22 +83,100 @@ With FrostWire's settings the parity tests have to pass unchanged.
 
 ## The Java library
 
-```java
-Icebase.start(Icebase.at("https://icebase.example.com")
-        .app("My App", "1.4.2", 142)
-        .platform("desktop"));
+Most Java developers write server applications, so those come first. Desktop and Android are covered
+by the same small jar.
+
+### Adding it
+
+One line in the build and one environment variable:
+
+```groovy
+implementation 'com.frostwire:icebase-client:1.0.0'
 ```
 
-- Java 11 and later, and Android, without dependencies
-- Uncaught exceptions; a frozen Swing or Android main thread; the heartbeat
-- Never blocks or breaks the application: a bounded queue, a limit per hour, one background thread
-- Exception messages are never sent, only classes and stack frames
-- `Icebase.enabled(false)` for the application's own opt-out setting, and documentation on telling
-  users about it
-- `Icebase.preview()` returns the exact JSON that would be sent
+```sh
+ICEBASE_URL=https://icebase.example.com
+```
 
-It is written for this project. FrostWire's own reporter is GPL and full of its own details, so it
-is the reference for behaviour and no code is copied from it unless its author relicenses it.
+With Spring Boot nothing else is needed. Other applications call `Icebase.start()` first thing in
+`main`. Without changing the build at all, the same jar works as an agent:
+
+```sh
+JAVA_TOOL_OPTIONS=-javaagent:/opt/icebase-client.jar
+```
+
+| Variable | Default |
+|---|---|
+| `ICEBASE_URL` | None. Without it the library does nothing, so a developer's own computer stays silent |
+| `ICEBASE_APP` | `spring.application.name`, or the title in the jar's manifest |
+| `ICEBASE_VERSION` | The version in the jar's manifest |
+| `ICEBASE_PACKAGES` | The package of the main class, such as `com.example.` |
+| `ICEBASE_ENVIRONMENT` | `production` |
+| `ICEBASE_KEY` | None. Needed only if the server asks for one |
+| `ICEBASE_STUCK_SECONDS` | `30` for a request, `5` for a user interface |
+| `ICEBASE_ENABLED` | `true` |
+
+Every variable is also a system property (`icebase.url`) and a method, for applications with their own
+settings. A method wins over a property, and a property over a variable. A wrong value is logged once
+and never stops the application.
+
+### Errors on a server
+
+Frameworks catch the exceptions of a request and answer 500, so the handler for uncaught exceptions
+never sees them. The library takes them from:
+
+- Spring MVC and WebFlux, through auto-configuration
+- a servlet filter, for `javax` and `jakarta`
+- uncaught exceptions of any thread, and tasks of an executor whose result nobody reads, where it wraps it
+- `Icebase.report(exception)`, for everything else
+- optionally, exceptions logged as errors with Logback, Log4j 2 or `java.util.logging`
+
+An exception seen in two of these places counts once.
+
+### Freezes on a server
+
+A frozen window blocks one user. On a server the same happens in several ways, and each is a report
+with the stack that explains it:
+
+| Kind | What it means | How it is found |
+|---|---|---|
+| `stuck_request` | A request has been running for 30 seconds | The filter notes when each starts; a watcher samples the stack of one that is late |
+| `blocked_event_loop` | A Netty or Vert.x event loop did not come back, so all of its connections wait | A tiny task is posted to each loop, as we do for the Swing event dispatch thread |
+| `pool_exhausted` | Every thread of a pool is busy and work is queueing | Pools that are registered or found through Spring; the report has the stack that most threads share |
+| `deadlock` | Threads wait for each other for ever | The JVM's own detection, once a minute |
+| `process_stall` | The whole JVM stood still: garbage collection, swapping or no processor time | A timer that wakes up late, and the collector's own times |
+| `ui_freeze` | The Swing event dispatch thread or Android's main thread is blocked | As in FrostWire today |
+
+Several samples are taken, and a report is made only if they agree on where it is stuck. One that waits
+where it should, such as a long poll, an SSE stream or a WebSocket, is not stuck; those are recognised
+or excluded by path pattern. The path itself is never sent, only the handler's class and method.
+
+Virtual threads don't run out and don't show in all of the JVM's tools, so for them only
+`stuck_request`, `deadlock` where the JVM can see it, and pinning are reported.
+
+### Counting
+
+Crash-free sessions suit an application that people open and close. A server runs for weeks, so its
+releases are compared by error-free requests, stuck requests per million, and error-free hours of
+running instances. The heartbeat carries only totals for the last minute.
+
+### Rules
+
+- Never slows down, blocks or breaks the application: one daemon thread, a bounded queue, a limit per
+  minute, and equal errors are counted instead of being sent again
+- No dependencies, and no bytecode is changed; the agent only starts the library
+- Java 8 and later for the core, as many company servers still run it
+- Exception messages are never sent: they often hold names, SQL and tokens. Only classes and frames
+- `ICEBASE_PREVIEW=true` logs the exact JSON instead of sending it
+- Desktop applications should tell their users and offer a switch; the documentation has a text for it
+
+This library is written for this project. FrostWire's own reporter is GPL and full of its own details,
+so it is the reference for behaviour, and no code is copied from it unless its author relicenses it.
+
+### What the server needs for it
+
+A new platform, `server`, with its own list of allowed fields, as `cli` has today. FrostWire's
+platforms keep theirs, so parity is not affected.
 
 ## Blood is young
 
@@ -123,7 +201,7 @@ its cryptography has not been audited. So:
 4. The dashboard
 5. Settings for applications other than FrostWire
 6. `setup`, `doctor`, `backup`, the install script and the server guide
-7. The Java library
+7. The Java library: servers and Spring Boot first, then Swing, then Android
 8. FrostWire's own server: a shadow first, then the switch (see below)
 9. This repository becomes public, and the first release
 
