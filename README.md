@@ -59,19 +59,18 @@ The first start prints the address of the dashboard, the user `admin`, a passwor
 Everything stays in the folder `icebase-data`. To build it yourself, get [Blood 0.0.25](docs/INGESTION.md)
 and use `make fetch` and `make run`.
 
-Open **Settings → Apps** on the dashboard to add an application without restarting.
-Use its id for `ICEBASE_APP`. With no apps configured, the default id is `app`.
-[Settings](docs/SETTINGS.md) also lets you pause reports or set a retention limit.
+## Add your app
 
-Then add [the library](docs/JAVA.md) to an app and point it at the server:
+Sign in and open **Settings → Apps → Add app**. Enter a name, review the
+suggested id and choose your kind of app. The guide fills in this server’s
+address and your app id. Choose Gradle Kotlin, Gradle Groovy or Maven.
+For the Java test switch, use [the client built from this checkout](docs/JAVA.md).
+Send a test crash, click **Check again**, then open the issue.
 
-```sh
-export ICEBASE_URL=http://127.0.0.1:8787 ICEBASE_APP=app
-```
+![Swing setup with the Gradle Kotlin dependency and a test crash](docs/setup.png)
 
-Spring Boot and servlet containers need nothing more than the jar. Other programs call
-`Icebase.start()` first in `main`. The jar runs on Java 8 and later and brings no dependencies.
-See the [Java guide](docs/JAVA.md).
+Return with **Setup** beside the app. See [Java](docs/JAVA.md),
+[Android](docs/ANDROID.md) and [Settings](docs/SETTINGS.md) for details.
 
 ## Install
 

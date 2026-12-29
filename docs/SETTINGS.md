@@ -2,14 +2,28 @@
 
 ## Dashboard
 
-Sign in at `/admin` and open **Settings → Apps → Add app**. Choose the kind,
-name and packages. Pick a stable id, such as `ledger`. Use **More** for optional
+Sign in at `/admin` and open **Settings → Apps → Add app**. Enter the name
+and choose **Continue**. Review the suggested id before saving. Choose
+the kind of app and enter your package prefixes. Swing, JavaFX and Java
+command line programs all use `desktop` in the file. Use **More** for optional
 rules. For extra fields, enter one per line, for example
 `queue_depth int:500 Queue depth`. Leave optional boxes blank for defaults.
 
 Choose **Add app** to see the server address and id. Use the id as `platform`
 on reports and heartbeats and as `product` in MCP and dashboard queries.
-You can return to that page with **Setup** beside the app.
+You can return to that page with **Setup** beside the app. Open it through
+the public HTTPS address for apps on other devices. After sending a test,
+choose **Check again**. The link opens the first report’s issue for this
+app, even if the report arrived before you opened the guide. Android and
+native examples test the server with curl. They do not check delivery
+from a device.
+
+To change a setup snippet, edit its marked region in `examples/setup`.
+The table in `tools/guide.py` pairs each choice with a kind and an example.
+Run `python3 tools/guide.py` to update the embedded copy. Run
+`make e2e E2E=setup_guide` to compare each page with the examples.
+Set `GUIDE_CHROME` to a headless Chromium executable to check the layout
+at 360 pixels in dark mode too.
 
 Changes apply immediately. Editing packages or grouping affects future
 reports. **Pause** accepts valid reports and heartbeats without recording
