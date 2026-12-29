@@ -5,6 +5,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.LockSupport;
 
 final class Reporter {
+    private static final Object TEST = new Object();
     boolean managed;
     private final Config config;
     private final Wire wire;
@@ -42,6 +43,7 @@ final class Reporter {
         if (config.server && config.enabled) requests = new Requests(config);
         enabled = config.enabled;
         purge = !enabled;
+        if (enabled && config.test) queue.offer(TEST);
     }
 
     // G1 can only allocate again once a whole region is free, 1 MB or more.
@@ -219,6 +221,9 @@ final class Reporter {
                 } catch (Throwable ignored) {}
             } else if (t == null) t = batch.poll();
             if (batch != queue) return true;
+            if (enabled && t == TEST && !purge)
+                delivery.store(wire.report("crash").put("exception_class","IcebaseTestCrash")
+                    .put("stack_frames",wire.frames(null)).toString());
             if (enabled && t instanceof Throwable) capture((Throwable)t);
             if (enabled && t instanceof Stall) {
                 String json = ((Stall)t).encode(wire,stalls);

@@ -24,7 +24,7 @@ final class Config {
     final String app, version, build, environment, key, spool, swing;
     final String[] packages, exclude;
     final int threshold, requestThreshold;
-    final boolean enabled, preview, server, automatic;
+    final boolean enabled, preview, server, automatic, test;
     final Map<String,Object> fields;
     private final Map<String,String> overrides;
 
@@ -36,10 +36,15 @@ final class Config {
 
         String prefix = checked("tag", null, "[a-z][a-z0-9-]{0,31}", "");
         tag = prefix.isEmpty() ? "" : prefix + ":";
-        url = origin(value("url", null));
-        String[] main = url == null || mobile!=null ? new String[3] : mainInfo();
-        app = checked("app", System.getProperty("spring.application.name", options.springName == null ? main[1] : options.springName),
-            "(?!(?:all|other|unknown|default)$)[a-z][a-z0-9_-]{0,31}", "app");
+        URI destination = origin(value("url", null));
+        String[] main = destination == null || mobile!=null ? new String[3] : mainInfo();
+        String id = value("app", System.getProperty("spring.application.name",
+            options.springName == null ? main[1] : options.springName));
+        boolean valid = id != null && id.matches("(?!(?:all|other|unknown|default)$)[a-z][a-z0-9_-]{0,31}");
+        app = valid ? id : "app";
+        // Keep the default for existing clients. Never redirect an invalid explicit id.
+        url = valid || value("app", null) == null ? destination : null;
+        test = mobile == null && "true".equals(value("test", null));
         version = checked("version", main[2], "(?!unknown$)" + TOKEN, "0");
         build = checked("build", null, "(?!unknown$)" + TOKEN, "0");
         environment = checked("environment", null, TOKEN, "production");
@@ -51,6 +56,11 @@ final class Config {
             Paths.get(System.getProperty("user.home","."), ".icebase").toString());
         swing = checked("swing", null, "true|false|auto", "auto");
         enabled = Boolean.parseBoolean(checked("enabled", "true", "true|false", "false"));
+        if (enabled && mobile == null) {
+            if (destination == null) setup("Set ICEBASE_URL to the HTTPS origin and ICEBASE_APP to the registered app id.");
+            else if (!valid) setup((url == null ? "Reporting off." : "Using app.") +
+                " Set ICEBASE_APP to the registered app id.");
+        }
         preview = Boolean.parseBoolean(checked("preview", "false", "true|false", "true"));
         String mode = checked("server", null, "true|false|auto", "auto");
         automatic = mode.equals("auto") && !swing.equals("true");
@@ -89,6 +99,12 @@ final class Config {
         } catch (Throwable ignored) {}
     }
 
+    static synchronized void setup(String message) {
+        try {
+            if (warnings.add("setup")) System.err.println("Icebase: " + message);
+        } catch (Throwable ignored) {}
+    }
+
     static URI origin(String s) {
         if (s == null) return null;
         try {
@@ -100,7 +116,7 @@ final class Config {
                 && ("https".equals(u.getScheme()) || ("http".equals(u.getScheme())
                 && ("127.0.0.1".equals(h) || "[::1]".equals(h) || "localhost".equalsIgnoreCase(h))))) return u;
         } catch (RuntimeException ignored) {}
-        warn("url");
+
         return null;
     }
 

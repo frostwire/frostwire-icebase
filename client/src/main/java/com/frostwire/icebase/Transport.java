@@ -82,8 +82,13 @@ final class Transport {
                     // Keep the original limits on slow or incomplete headers and bodies.
                     s.setSoTimeout(800);
                 }
-                return accepted(in, beat ? 200 : 202);
+                boolean ok = accepted(in, beat ? 200 : 202);
+                if (!ok) guidance();
+                return ok;
             }
+        } catch (IOException failure) {
+            guidance();
+            throw failure;
         } finally { current = null; }
     }
 
@@ -91,6 +96,11 @@ final class Transport {
         long left=deadline-Reporter.now();
         if (left<=0) throw new SocketTimeoutException();
         return (int)left;
+    }
+
+    private void guidance() {
+        if (!cancelled && config.mobile == null)
+            Config.setup("Check ICEBASE_URL and ICEBASE_APP, then check the connection and server settings.");
     }
 
     private static Socket tls(Socket raw, String host, int port) throws IOException {

@@ -18,6 +18,21 @@
 The jar targets Java 8 and has no runtime dependencies. For Android use [the adapter](ANDROID.md).
 For a web application, follow the server instructions below.
 
+## Check the connection
+
+Set `ICEBASE_URL` to your Icebase origin and `ICEBASE_APP` to the registered
+id. For one launch set `ICEBASE_TEST=true`. Look for **IcebaseTestCrash**
+on the dashboard, then remove the test setting. Nothing is thrown.
+Each enabled installation queues one ordinary crash with
+`exception_class = "IcebaseTestCrash"` and an empty stack, even with a tag.
+A setup page can match that class and the app id. It creates an issue
+but does not increase the heartbeat crash count. Preview prints it locally.
+
+A missing or invalid URL turns reporting off. So does an invalid explicit
+app id. Without an id the library still tries Spring, the manifest and
+finally `app`. Check standard error for one setup hint if it uses the
+fallback, cannot connect or gets a rejection. It never prints setting values.
+
 ## Servers
 
 ### First run
@@ -185,7 +200,7 @@ prints the exact JSON locally. No running server is needed.
 
 ```sh
 make client
-jar=client/build/libs/icebase-client-1.1.0.jar
+jar=client/build/libs/icebase-client-1.2.0.jar
 cat >client/build/Demo.java <<'JAVA'
 import com.frostwire.icebase.Icebase;
 
@@ -236,6 +251,7 @@ Icebase.configure().app("canvas").version("2.1").build("7")
 | ICEBASE_SPOOL | spool | .icebase under the user's home. Choose a private, writable parent. |
 | ICEBASE_ENABLED | enabled | true. Invalid values disable reporting. |
 | ICEBASE_PREVIEW | preview | false. True prints JSON on standard error without sending or saving. Invalid values select preview. |
+| ICEBASE_TEST | property or environment only | false. Send one test crash at startup. |
 | ICEBASE_TAG | tag | Empty. Optional development prefix for exception and violation classes. |
 | ICEBASE_SWING | swing | auto detects a running AWT dispatch thread. Set true to request a probe, false to disable. Requires a graphical environment. |
 | ICEBASE_STUCK_SECONDS | stuckSeconds | 5, from 1 to 3600 |
@@ -352,7 +368,7 @@ class name from the JVM. No other message content is included.
 ## Agent
 
 With the same environment variables, launch your application with
-`java -javaagent:client/build/libs/icebase-client-1.1.0.jar -jar demo.jar`.
+`java -javaagent:client/build/libs/icebase-client-1.2.0.jar -jar demo.jar`.
 The agent calls start before main and changes no bytecode.
 
 ## Troubleshooting
