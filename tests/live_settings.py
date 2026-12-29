@@ -175,7 +175,8 @@ def exercise(folder, log, server, port, password, token, issues):
     file_app = '[[app]]\nid="file"\n'
     for source, omitted in [(file_app, "paper"), (file_app + '[[app]]\nid="second"\n', "a14"),
                             (file_app.ljust(65536), "a0")]:
-        (folder / "icebase.toml").write_text(source)
+        # As bytes: text would grow past the size limit on Windows, by a CR per line.
+        (folder / "icebase.toml").write_bytes(source.encode())
         with server(folder, log):
             c = client()
             c.login()
