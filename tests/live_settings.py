@@ -105,6 +105,7 @@ def exercise(folder, log, server, port, password, token, issues):
         assert c.sql("SELECT occurrence_count,viewed_count,first_seen_at=received_at "
                      "FROM issues JOIN reports ON fingerprint=issue_fingerprint WHERE platform='paper'") == [(1, 0, 1)]
         change(c, "retention_days", retention_days=0)
+        change(c, "edit", **app, cookie="shared")
         for i in range(15):
             change(c, "add", id=f"a{i}")
         change(c, "add", 400, id="overflow")
@@ -117,4 +118,22 @@ def exercise(folder, log, server, port, password, token, issues):
         change(c, "edit", 400, **app)
         change(c, "site", 403, site="Another")
         c.request("/", report, 400)
+    file_app = '[[app]]\nid="file"\n'
+    for source, omitted in [(file_app, "paper"), (file_app + '[[app]]\nid="second"\n', "a14"),
+                            (file_app.ljust(65536), "a0")]:
+        (folder / "icebase.toml").write_text(source)
+        with server(folder, log):
+            c = client()
+            c.login()
+            page = visit(c)
+            assert "<code>file</code>" in page
+            assert f"Skipped dashboard app {omitted}" in page and f"Skipped dashboard app {omitted}" in log.read_text()
+            assert c.sql("SELECT count(*) FROM dashboard_apps") == [(16,)]
+            change(c, "add", 400, id="overflow")
+    (folder / "icebase.toml").write_text("")
+    with server(folder, log):
+        c = client()
+        c.login()
+        assert "Skipped dashboard app" not in visit(c)
+        c.post(report)
     print("PASS live dashboard settings")

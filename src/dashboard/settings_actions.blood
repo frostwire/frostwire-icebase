@@ -96,7 +96,7 @@ fn amend_settings(v: Visit, s: Session) -> http.Response needs { Settings, Nativ
         finish(false)
         return unavailable()
     }
-    let next = snapshot(Settings.get("","source",""))
+    let next = snapshot(Settings.get("","source",""),true)
     if next.error!="" {
         finish(false)
         return reject_setting(next.error)

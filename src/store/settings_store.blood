@@ -16,26 +16,35 @@ fn setting_literal(value: str) -> str {
     "\"${value.replace("\\","\\\\").replace("\"","\\\"")}\""
 }
 
-// Build the next snapshot inside the writer transaction. Reuse the file parser
-// for ordering, the combined app limit, extra fields and cross-field checks.
-fn snapshot(source: str) -> Configuration needs { Native } {
+// Forms reject a bad merge inside the writer transaction. Startup and doctor
+// keep the file and try each dashboard section against the last good result.
+fn snapshot(source: str, strict: bool) -> Configuration needs { Native } {
     let file = parse_settings(source)
+    if file.error!="" { return file }
     let ids = file.values.get_cloned("/file_ids") ?? ""
     let rows = query(c"SELECT json_object('id',id,'section',section,'paused',paused) FROM dashboard_apps ORDER BY rowid LIMIT 17",[])
     let server = query(c"SELECT json_object('key',key,'value',value) FROM server_settings LIMIT 5",[])
     if rows.is_null() || server.is_null() { return bad_config("Cannot read settings.") }
-    let text = source.clone()
+    let result = Configuration { values: file.values.clone() }
+    let skipped = ""
     for row in elements(rows).view_of() {
-        if !one(string(row,"id"),ids) { text.push("\n${string(row,"section")}") }
+        let id = string(row,"id")
+        if one(id,ids) { continue }
+        let text = result.values.get_cloned("/source") ?? ""
+        text.push("\n${string(row,"section")}")
+        let candidate = if text.len()>65536 { bad_config("Settings exceed 65536 bytes.") } else { parse_settings(text) }
+        if candidate.error!="" {
+            if strict { return candidate }
+            if skipped!="" { skipped.push(" ") }
+            skipped.push(id)
+        } else { result = move candidate }
     }
-    if text.len()>65536 { return bad_config("Settings exceed 65536 bytes.") }
-    let result = parse_settings(text)
-    if result.error!="" { return result }
+    result.values.insert("/skipped",skipped.clone())
     result.values.insert("/source",source.clone())
     result.values.insert("/file_ids",ids.clone())
     for row in elements(rows).view_of() {
         let id = string(row,"id")
-        if !one(id,ids) {
+        if !one(id,ids) && !one(id,skipped) {
             result.values.insert("$id/managed","1")
             if number(row,"paused")==1 { result.values.insert("$id/paused","1") }
         }
@@ -56,13 +65,18 @@ fn has_settings() -> i64 needs { Native } {
     run(c"SELECT count(*) FROM sqlite_master WHERE type='table' AND name='dashboard_apps'",[])
 }
 
+fn stored_settings(values: std.Map<str,str>) -> Configuration needs { Native } {
+    let present = has_settings()
+    if present<0 { return bad_config("Cannot read settings.") }
+    if present==1 { return snapshot(values.get_cloned("/source") ?? "",false) }
+    Configuration { values: values.clone() }
+}
+
 fn initial_settings(values: std.Map<str,str>) -> Configuration needs { Native, std.sys.Env, std.sys.Fs } {
     let exists = std.sys.Fs.exists("${data_dir()}/icebase.sqlite3") ?? return bad_config("Cannot check settings.")
     if exists {
         if !database(REPORTS) { return bad_config("Cannot open settings.") }
-        let present = has_settings()
-        if present<0 { return bad_config("Cannot read settings.") }
-        if present==1 { return snapshot(values.get_cloned("/source") ?? "") }
+        return stored_settings(values)
     }
     Configuration { values: values.clone() }
 }

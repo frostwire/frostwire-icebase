@@ -77,6 +77,9 @@ The first start makes the folder `icebase-data` in the current one, and prints t
 and the MCP token. You see each only once. The next start uses the same folder and keeps your reports.
 Name another one with `icebase run FOLDER`. Ctrl+C stops the server.
 
+* Icebase 1.2.0 cannot start a new folder created by this version. It expects the password
+  and token hashes in `icebase.env`. If you need to go back, restore a copy of the whole
+  folder made before upgrading.
 * New folders keep the heartbeat key in `icebase.env` and the password and token hashes in
   `icebase.sqlite3`. Change them in **Settings → Server**. Older folders keep the hashes in
   `icebase.env` and show them as read only. To reset all three, stop the server, delete

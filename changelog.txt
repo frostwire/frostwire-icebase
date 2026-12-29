@@ -9,6 +9,8 @@ UNRELEASED
   - Add, edit, pause and remove apps in the dashboard without a restart. Settings also lets you name the site,
     review report deletion before setting a limit and change credentials managed by Icebase
   - Sign in only at /admin or /admin.php. Settings has a separate rate limit for credential changes
+  - File apps take priority at startup. Settings lists skipped dashboard apps. Doctor checks the active app list
+  - Icebase 1.2.0 cannot start a new folder made by this version of icebase run. Back up before upgrading
 
 1.2.0 2026-12-28
 

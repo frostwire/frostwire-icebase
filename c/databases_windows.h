@@ -21,6 +21,7 @@ static int private_file(int slot, const char *path) { return 1; }
 
 int icebase_system(void) { return 2; }
 int icebase_shadow(const char *a, const char *b, const char *c, const char *d, int mode) { return 2; }
+int icebase_read_settings(void) { return 0; }
 int icebase_health(int slot) { return 0; }
 int icebase_backup(const char *dest) { return 0; }
 int icebase_ready(int port) { return 0; }

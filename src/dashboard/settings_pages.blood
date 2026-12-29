@@ -85,6 +85,9 @@ fn app_editor(id: str, csrf: str) -> str needs { Settings } {
 
 fn apps_view(csrf: str) -> str needs { Settings, Native } {
     let out = "<div class=\"actions\"><h2>Apps</h2><a href=\"/settings?view=add\">Add app</a></div>"
+    for id in Settings.get("","skipped","").split(" ") {
+        if id!="" { out.push(notice("Skipped dashboard app $id. Check app order and limits in icebase.toml and restart. Its settings are saved.")) }
+    }
     for id in products().split(" ") {
         let row = first_row(query(c"SELECT json_object('last',max(received_at)) FROM reports WHERE platform=?1",[id.clone()]))
         let last = field(row,"last").as_str() ?? "Never"

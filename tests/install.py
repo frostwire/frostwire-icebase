@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent / "parity"))
 from reports import CRASH
 from client import Client
 from presence import beat
+from live_settings import change
 
 FAKE = """#!/bin/sh
 set -eu
@@ -249,6 +250,23 @@ def live(password, token):
             raise AssertionError("restore did not start")
         assert c.sql("select count(*) from reports")==[(count,)]
         run("doctor")
+        conf.write_text(f"port = {port}\n")
+        # Restart with no file apps. The probe must follow the live dashboard.
+        server.terminate()
+        server.wait(timeout=5)
+        c.connection.close()
+        server = subprocess.Popen(["./icebase","serve","--config",conf],
+                                  env=dict(env, ICEBASE_DATA_DIR=str(data), **values(keys)))
+        for _ in range(100):
+            try:
+                c.login()
+                break
+            except ConnectionError:
+                time.sleep(.02)
+        change(c, "add", id="worker", kind="native")
+        initial = dump()
+        run("doctor")
+        assert dump() == initial
     finally:
         server.terminate()
         server.wait(timeout=5)

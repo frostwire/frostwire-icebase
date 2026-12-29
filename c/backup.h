@@ -14,6 +14,19 @@ static int open_source(int dir, int i, sqlite3 **db) {
         && !sqlite3_exec(*db,"PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; BEGIN; SELECT count(*) FROM sqlite_schema",NULL,NULL,NULL);
 }
 
+// Doctor uses the same read-only, rooted source as quick_check. Blood closes
+// the snapshot with icebase_discard before sending the rollback probe.
+int icebase_read_settings(void) {
+    int dir = directory(root_fd,"var/lib/icebase");
+    if (dir<0) return 0;
+    sqlite3 *src = NULL;
+    int ok = open_source(dir,0,&src);
+    close(dir);
+    if (!ok) { sqlite3_close(src); return 0; }
+    db = src;
+    return 1;
+}
+
 int icebase_health(int i) {
     if (i<0 || i>1) return 0;
     int dir = directory(root_fd,"var/lib/icebase");

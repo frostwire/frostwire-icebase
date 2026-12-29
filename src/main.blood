@@ -108,6 +108,9 @@ fn chosen_port(values: std.Map<str,str>) -> u16 needs { std.sys.Env } {
 fn listen(values: std.Map<str,str>, port: u16) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError, http.RouteConflict } {
     let config = initial_settings(values)
     if config.error!="" { return fail_start(config.error)? }
+    for id in (config.values.get_cloned("/skipped") ?? "").split(" ") {
+        if id!="" { say("Skipped dashboard app $id. Check app order and limits in icebase.toml.") }
+    }
     let state = std.sync.Mutex.new(move config.values)
     defer std.sync.Mutex.into_inner(move state)
     serve_live(state,port)?
