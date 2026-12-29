@@ -238,6 +238,18 @@ def frames():
     assert state()["positions"][0]["lost"] == 2
     assert b"excluded" not in STATE.read_bytes()
     assert b"final" in STATE.read_bytes()
+    crash()
+    boundary = LOG.stat().st_size
+    with LOG.open("a") as f:
+        f.write("Traceback (most recent call last):\n" + "  detail\n" * 110)
+    start()
+    until(lambda: b"readable" in worker.stdout.readline())
+    time.sleep(.3)
+    crash()  # in the middle of an entry that is too long
+    assert (state()["positions"][0]["offset"], state()["positions"][0]["lost"]) == (boundary, 2)
+    start()
+    until(lambda: state()["positions"][0]["offset"] == LOG.stat().st_size)
+    assert state()["positions"][0]["lost"] == 3
     LOG.rename("example.log.2")
     with open("example.log.2", "a") as f:
         f.write("ERROR afterrename\n")
@@ -334,10 +346,14 @@ if "--lines=1" in args:
 for arg in args:
     if arg.startswith(("--cursor=", "--after-cursor=")):
         cursor = arg.split("=",1)[1]
+        if Path("hang").exists() and arg.startswith("--cursor="):
+            time.sleep(30)
         if cursor in rows:
             rows = rows[rows.index(cursor)+int(arg.startswith("--after")):]
 for row in rows:
-    print(json.dumps({"__CURSOR":row,"PRIORITY":"3","MESSAGE":"job failed"}),flush=True)
+    print(json.dumps({"__CURSOR":row,"PRIORITY":"3","MESSAGE":os.environ.get("ROW","job failed")}),flush=True)
+if "--follow" in args:
+    time.sleep(30)
 """)
     records = Path("records")
     records.write_text("a\n")
@@ -353,6 +369,49 @@ for row in rows:
     crash()
     assert state()["positions"][-1]["gaps"] == 1
     assert state()["queue"][-1]["count"] == 2
+    # A probe that gets no answer says nothing about the cursor.
+    Path("hang").touch()
+    start()
+    time.sleep(4)
+    Path("hang").unlink()
+    with records.open("a") as f:
+        f.write("d\n")
+    until(lambda: state()["positions"][-1]["cursor"] == "d")
+    crash()
+    # The first two may be on their way already: count over all batches.
+    found = state()["positions"][-1]["gaps"], sum(b["count"] for b in state()["queue"] if b["origin"] == "jobs")
+    assert found == (1, 3), found
+
+
+def first_panic():
+    """The first record of an empty journal is the start of an entry, and the watcher ends there."""
+    configure('{ origin = "boot", source = "rust", unit = "example.service" },')
+    # The limits above used up this minute's groups.
+    STATE.write_text(json.dumps(dict(state(), groups=[]), separators=(",", ":")))
+    records = Path("records")
+    records.write_text("")
+    start()
+    until(lambda: state()["positions"][-1]["origin"] == "boot" and state()["positions"][-1]["offset"] == 1)
+    crash()
+    os.environ["ROW"] = "thread 'main' panicked at src/x.rs:10:5:"
+    records.write_text("a\n")
+    start()
+    until(lambda: select.select([worker.stdout],[],[],.1)[0])
+    time.sleep(.5)
+    crash()
+    start()
+    until(lambda: state()["queue"][-1]["origin"] == "boot")
+    crash()
+    assert (state()["queue"][-1]["location"], state()["queue"][-1]["count"]) == ("src/x.rs:10", 1)
+
+
+def replaced_inputs():
+    snap = state()
+    snap["positions"] = [dict(snap["positions"][0], origin=f"job{n}", pending=0) for n in range(64)]
+    STATE.write_text(json.dumps(snap, separators=(",", ":")))
+    configure(FILE.replace("web", "job64"))
+    LOG.touch()
+    run("watch", "--check")
 
 
 def main():
@@ -370,6 +429,8 @@ def main():
     checkpoint_failure()
     limits()
     journal()
+    first_panic()
+    replaced_inputs()
 
 
 with tempfile.TemporaryDirectory() as folder:

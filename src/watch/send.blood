@@ -132,7 +132,9 @@ fn journal_probe(t: WatchTick, input: WatchInput, cursor: str) -> Option<str> ne
         let n = child.read_stdout_some(mut data) ?? break
         if n==0 {
             let status = std.sys.IoChild.wait(move child) ?? return .None
-            if status==(.Code { code: 0 }) && data.is_empty() { return .Some("") }
+            // Some versions refuse a vanished cursor with an error code.
+            let answered = if cursor=="" { status==.Code { code: 0 } } else { status is .Code { .. } }
+            if answered && data.is_empty() { return .Some("") }
             return .None
         }
         if std.bytes.find_byte_opt(data,10) is .Some(end) {
@@ -151,13 +153,10 @@ fn journal_start(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput
     let args = journal_args(input)
     let cursor = t.state.positions[i].cursor.clone()
     if cursor!="" || (!r.check && t.state.positions[i].offset==0) {
-        // Some journal versions reject a vanished cursor instead of seeking past it.
-        // Only declare a gap after a successful independent readability check.
-        let actual = journal_probe(t,input,cursor) ?? {
-            if cursor=="" || journal_probe(t,input,"") is .None { return false }
-            ""
-        }
+        let actual = journal_probe(t,input,cursor) ?? return false
         if cursor!="" && actual!=cursor {
+            // Only a journal that can be read has lost the cursor.
+            if journal_probe(t,input,"") is .None { return false }
             t.state.positions[i].gaps=watch_total(t.state.positions[i].gaps,1)
             cursor=""
         } else { cursor=actual }

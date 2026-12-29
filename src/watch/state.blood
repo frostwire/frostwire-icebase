@@ -50,6 +50,13 @@ fn watch_load(config: WatchSettings) -> Option<WatchState> needs { std.sys.Fs } 
         }
         if !found { s.positions.push(WatchPosition { origin: input.origin.clone(), source: input.source.clone() }) }
     }
+    // Inputs taken out of the settings are kept while there is room, for when they come back.
+    let i = 0u64
+    while s.positions.len()>64 && i<s.positions.len() {
+        let used = s.positions[i].pending>0
+        for input in config.inputs { if input.origin==s.positions[i].origin { used=true } }
+        if used { i+=1 } else { s.positions.remove(i) ?? return .None }
+    }
     if s.positions.len()>64 { return .None }
     .Some(move s)
 }

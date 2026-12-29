@@ -10,13 +10,16 @@ fn log_choice(args: std.json.Value, key: str) -> str {
     if valid { value } else { "" }
 }
 
-fn log_params(args: std.json.Value) -> str {
+fn log_params(origin: str, source: str, level: str) -> str {
     let out = ""
-    for key in ["origin","source","level"] {
-        let value = log_choice(args,key)
-        if value!="" { out.push("&$key=$value") }
-    }
+    if origin!="" { out.push("&origin=$origin") }
+    if source!="" { out.push("&source=$source") }
+    if level!="" { out.push("&level=$level") }
     out
+}
+
+fn view_url(f: IssueFilter, status: str, os: str) -> str needs { Settings } {
+    "${filters_url(f.platform,status,f.build,os,f.kind)}${log_params(f.origin,f.source,f.level)}"
 }
 
 priv fn log_select(key: str, words: str, selected: str) -> str {

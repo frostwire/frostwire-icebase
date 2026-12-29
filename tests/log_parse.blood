@@ -63,12 +63,11 @@ test "parse logs nginx and filters" {
     let head = "2026/01/02 12:00:00 [error] 12#0: *3 "
     fixture("nginx","$head upstream timed out, client: 192.0.2.1, server: example.org, request: \"GET /hidden HTTP/1.1\", upstream: \"http://[2001:db8::1]/\", host: \"example.org\", referrer: \"https://example.org/\"","upstream timed out","","error")
     let e = parsed("nginx","$head Access forbidden by rule").event
-    assert log_filter(e,false,false,.None).is_none()
-    assert log_filter(e,true,false,.Some([])).is_some()
-    assert log_filter(e,false,false,.Some(["FORBIDDEN"])).is_none()
+    assert log_filter(e,true,false,[]).is_some()
+    assert log_filter(e,false,false,["FORBIDDEN"]).is_none()
     let w = parsed("nginx","2026/01/02 12:00:00 [warn] 1#2: retry").event
-    assert log_filter(w,true,false,.None).is_none()
-    let .Some(clean) = log_filter(w,false,true,.None) else { assert false; return }
+    assert log_filter(w,true,false,[]).is_none()
+    let .Some(clean) = log_filter(w,false,true,[]) else { assert false; return }
     assert clean.template=="" && clean.level=="warning"
 }
 
@@ -110,9 +109,9 @@ test "parse logs bounds" {
         assert step.event.is_none()
         f=step.frame
     }
-    assert lost==1 && f.draining
+    assert lost==0 && f.draining && log_step(f,LogLine {},true).lost==1
     let next = log_step(f,parsed("php","PHP Warning: next"),false)
-    assert next.event.is_none() && next.frame.event.template=="next"
+    assert next.lost==1 && next.event.is_none() && next.frame.event.template=="next"
     for source in LOG_SOURCES.split(" ") {
         assert log_line(source,Vec.filled<u8>(65537,65)).lost
         for i in 0..256 {
@@ -134,7 +133,7 @@ test "parse logs boundaries" {
     assert first.template=="first"
     let skip = log_step(warning.frame,parsed("php","PHP Notice: third"),false)
     let .Some(second) = skip.event else { assert false; return }
-    assert log_filter(second,true,false,.None).is_none() && skip.frame.lines==0
+    assert log_filter(second,true,false,[]).is_none() && skip.frame.lines==0
     fixture("php","PHP Fatal error: failed\n  thrown in /demo/lib/file.php on line 9","failed","lib/file.php:9","error")
     fixture("php","PHP Uncaught Error: missing in /demo/../file.php:5","Uncaught Error: missing","","error")
     fixture("rust","thread 'main' panicked at src/x.rs:10:5:\n2026-01-02T12:00:00Z INFO app: ready","panicked","src/x.rs:10","error")
@@ -144,15 +143,15 @@ test "parse logs boundaries" {
     let trace = log_step(LogFrame {},parsed("text","Traceback (most recent call last):"),false).frame
     for i in 0..99 { trace=log_step(trace,parsed("text","  File \"demo.py\""),false).frame }
     let drop = log_step(trace,parsed("text","ValueError: bad"),false)
-    assert drop.lost==1
-    assert log_step(drop.frame,parsed("text","FATAL next"),false).event.is_some()
+    let after = log_step(drop.frame,parsed("text","FATAL next"),false)
+    assert drop.lost==0 && after.lost==1 && after.event.is_some()
     let json = "{\"PRIORITY\":\"1\",\"x\":[0"
     for i in 0..125 { json.push(",0") }
     assert parsed("journal","$json]}").event.level=="error" && parsed("journal","$json]}").event.source=="journal"
     assert parsed("journal","$json,0]}").event.source==""
     assert parsed("journal",r#"{"PRIORITY":"5","MESSAGE":"ignored","__CURSOR":"s=ab"}"#).cursor=="s=ab"
     let e = parsed("text","ERROR Échec réseau").event
-    assert log_filter(e,true,true,.Some(["échec"])).is_none()
+    assert log_filter(e,true,true,["échec"]).is_none()
 }
 
 test "parse logs malformed input" {

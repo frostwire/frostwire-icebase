@@ -62,10 +62,12 @@ fn controls(d: Desk) -> str needs { Settings } {
     let out = "    <nav class=\"filters\" aria-label=\"Issue filters\">
 "
     for key in std.text.split(STATUSES," ") {
-        let link = tab(status==key,filters_url(platform,key,f.build,f.os,f.kind),status_label(key))
+        let link = tab(status==key,view_url(f,key,f.os),status_label(key))
         out.push("                    $link\n")
     }
-    let all = tab(status=="all",filters_url(platform,"all",f.build,f.os,f.kind),"All")
+    let all = tab(status=="all",view_url(f,"all",f.os),"All")
+    // Logs have no builds, and all come from Linux.
+    if app_kind(platform)=="logs" { return "$out                $all\n    </nav>\n" }
     let os = if f.os == "" { "" } else { "<input type=\"hidden\" name=\"os\" value=\"${f.os}\">" }
     if app_kind(platform)=="server" {
         os.push("<label>Kind<select name=\"kind\" onchange=\"this.form.submit()\">")
@@ -87,7 +89,7 @@ fn controls(d: Desk) -> str needs { Settings } {
         let build = string(row,"build")
         out.push(option(build,build,f.build==build))
     }
-    let any = tab(f.os=="",filters_url(platform,status,f.build,"",f.kind),"All")
+    let any = tab(f.os=="",view_url(f,status,""),"All")
     out.push("            </select>
         </form>
     </nav>
@@ -98,7 +100,7 @@ fn controls(d: Desk) -> str needs { Settings } {
     for key in std.text.split(SYSTEMS," ") {
         let name = match key { "windows" => "Windows", "macos" => "macOS", _ => "Linux" }
         let count = default_int(d.counts,key,0)
-        let link = tab(f.os==key,filters_url(platform,status,f.build,key,f.kind),"$name ($count)")
+        let link = tab(f.os==key,view_url(f,status,key),"$name ($count)")
         out.push("                    $link\n")
     }
     out.push("            </nav>\n")
@@ -135,7 +137,7 @@ fn inbox(d: Desk, rows: std.json.Value) -> str needs { Settings } {
             ")
     }
     let f = d.filter
-    let base = filters_url(f.platform,d.status,f.build,f.os,f.kind)
+    let base = view_url(f,d.status,f.os)
     let n = f.offset/PAGE_SIZE+1
     if n>1 { out.push("<a href=\"$base&page=${n-1}\">Previous page</a>") }
     if f.offset+PAGE_SIZE < total { out.push("<a href=\"$base&page=${n+1}\">Next page</a>") }

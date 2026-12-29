@@ -47,7 +47,7 @@ fn after_change(platform: str, params: std.json.Value) -> str needs { Settings }
     }
     let kind = chosen_event(params,platform)
     if kind!="" { query.push("&kind=$kind") }
-    if app_kind(platform)=="logs" { query.push(log_params(params)) }
+    if app_kind(platform)=="logs" { query.push(log_params(log_choice(params,"origin"),log_choice(params,"source"),log_choice(params,"level"))) }
     "?$query"
 }
 
@@ -113,14 +113,13 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let kind = chosen_event(args,platform)
     let f = IssueFilter { kind: kind.clone(), status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
         os: os.clone(), platform: platform.clone(), fingerprint: "", since: "", limit: PAGE_SIZE, offset }
-    let url = filters_url(platform,status,build,os,kind)
     let logs = app_kind(platform)=="logs"
     if logs {
         f.origin=log_choice(args,"origin")
         f.source=log_choice(args,"source")
         f.level=log_choice(args,"level")
-        url.push(log_params(args))
     }
+    let url = view_url(f,status,os)
     if offset > 0 { url.push("&page=$num") }
     let selected = string(args,"issue")
     let detail = ""

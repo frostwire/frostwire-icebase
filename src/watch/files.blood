@@ -88,10 +88,10 @@ fn watch_parse(input: WatchInput, frame: LogFrame, raw: [u8], oversize: bool, id
     let step = log_step(frame,line,idle)
     let ignored = false
     if step.event is .Some(event) {
-        let kept = log_filter(event,input.words,input.warnings,.Some(input.ignore.clone()))
+        let kept = log_filter(event,input.words,input.warnings,input.ignore)
         if kept.is_none() {
             // The preview names what a phrase left out. A level that is off is not an entry at all.
-            kept=log_filter(event,input.words,input.warnings,.Some([]))
+            kept=log_filter(event,input.words,input.warnings,[])
             ignored=kept.is_some()
         }
         step.event=move kept
@@ -116,16 +116,19 @@ fn watch_emit(mut t: WatchTick, mut r: WatchReader, i: u64, result: WatchResult)
     }
 }
 
+priv fn watch_commit(mut p: WatchPosition, r: WatchReader, input: WatchInput) {
+    // Of a journal the offset only says that its start was found.
+    if input.file!="" { p.offset=r.complete }
+    p.cursor=r.cursor.clone()
+}
+
 // The committed boundary lags the read head by the unfinished frame and partial line.
 fn watch_line(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, idle: bool) needs { Native, std.sys.Random, std.sys.Clock } {
     let end = if idle || r.oversize { 0u64 } else { r.bytes.len() }
     let result = watch_parse(input,r.frame,r.bytes.view_of()[0..end],!idle && r.oversize,idle).clone()
     watch_emit(mut t,mut r,i,result)
     r.frame=move result.step.frame
-    if r.frame.kind!="" && r.frame.lines==1 {
-        t.state.positions[i].offset=r.complete
-        t.state.positions[i].cursor=r.cursor.clone()
-    }
+    if r.frame.kind!="" && r.frame.lines==1 { watch_commit(mut t.state.positions[i],r,input) }
     if !idle {
         r.complete=r.at
         if input.file=="" && watch_cursor(result.cursor) { r.cursor=move result.cursor }
@@ -133,10 +136,7 @@ fn watch_line(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, i
         r.bytes.clear()
         r.oversize=false
     }
-    if r.frame.kind=="" {
-        t.state.positions[i].offset=r.complete
-        t.state.positions[i].cursor=r.cursor.clone()
-    }
+    if r.frame.kind=="" { watch_commit(mut t.state.positions[i],r,input) }
     t.dirty=true
 }
 

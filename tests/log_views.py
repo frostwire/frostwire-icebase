@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
     equal(listing(c, origin="web", source="rust"), [])
     c.tool("list_issues", error="invalid log filter", origin="bad&")
     query = "?origin=web&source=php&level=warning&issue=" + fp
+    page = c.page(query)
+    contains(page, "status=closed&build=&origin=web&source=php&level=warning")
+    assert "Operating system filters" not in page and 'id="build"' not in page
     for index, line, count in [(0, 21, 3), (1, 12, 80), (99, 12, 80)]:
         page = c.page(query + f"&report={index}")
         copy = c.tool("get_issue", fingerprint=fp, report=min(index, 1))

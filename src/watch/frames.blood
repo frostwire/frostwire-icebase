@@ -1,21 +1,20 @@
 namespace icebase
 
-// None selects the source default. An explicit empty list turns it off.
-fn log_filter(event: LogEvent, words: bool, warnings: bool, ignore: Option<Vec<str>>) -> Option<LogEvent> {
+fn log_filter(event: LogEvent, words: bool, warnings: bool, ignore: Vec<str>) -> Option<LogEvent> {
     if event.source=="" || (event.level=="warning" && !warnings) { return .None }
     let template = std.text.lower(event.template)
-    if ignore is .Some(phrases) {
-        for phrase in phrases {
-            if phrase!="" && template.contains(std.text.lower(phrase)) { return .None }
-        }
-    } else if event.source=="nginx" && template.contains("access forbidden by rule") { return .None }
+    for phrase in ignore {
+        if phrase!="" && template.contains(std.text.lower(phrase)) { return .None }
+    }
     let clean = event.clone()
     if !words { clean.template="" }
     .Some(move clean)
 }
 
 priv fn finish_log(frame: LogFrame) -> LogStep {
-    if frame.draining || frame.event.source=="" { return LogStep {} }
+    // Counted at its end, so that a restart in the middle reads and counts the entry once.
+    if frame.draining { return LogStep { lost:1 } }
+    if frame.event.source=="" { return LogStep {} }
     LogStep { event:.Some(frame.event.clone()) }
 }
 
@@ -26,7 +25,7 @@ priv fn continue_log(frame: LogFrame, line: LogLine) -> LogStep {
     // Keep tracking boundaries while draining, without retaining any words.
     if frame.draining { return LogStep { frame:move next } }
     if line.lost || frame.lines>=LOG_ENTRY_LINES {
-        return LogStep { frame:LogFrame { kind:next.kind, draining:true, lines:LOG_ENTRY_LINES }, lost:1 }
+        return LogStep { frame:LogFrame { kind:next.kind, draining:true, lines:LOG_ENTRY_LINES } }
     }
     next.lines+=1
     if line.kind=="thrown" && line.event.location!="" { next.event.location=line.event.location.clone() }
@@ -45,7 +44,7 @@ fn log_step(frame: LogFrame, line: LogLine, idle: bool) -> LogStep {
     if line.lost {
         if line.kind!="cut" && frame.lines>0 && frame.kind!="single" { return continue_log(frame,line) }
         let step = finish_log(frame)
-        step.lost=1
+        step.lost+=1
         return step
     }
     if (frame.kind=="php" && one(line.kind,"stack thrown blank"))
@@ -56,7 +55,10 @@ fn log_step(frame: LogFrame, line: LogLine, idle: bool) -> LogStep {
         return continue_log(frame,line)
     }
     let step = finish_log(frame)
-    if line.kind=="single" && step.event.is_none() { return LogStep { event:.Some(line.event.clone()) } }
+    if line.kind=="single" && step.event.is_none() {
+        step.event=.Some(line.event.clone())
+        return step
+    }
     if one(line.kind,"php panic trace single") {
         step.frame=LogFrame { kind:line.kind.clone(), event:line.event.clone(), lines:1 }
     }
