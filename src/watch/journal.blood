@@ -1,0 +1,91 @@
+namespace icebase
+
+// Validate ignored subtrees too. Count object members and array elements
+// together so a journal byte array cannot bypass the budget.
+priv struct LogFields {
+    members: u64 = 0
+    cursor: str = ""
+    priority: str = ""
+    journal: bool = false
+    body: str = ""
+    root: RustFields = RustFields {}
+    nested: RustFields = RustFields {}
+}
+
+priv struct RustFields {
+    level: str = ""
+    target: str = ""
+    message: str = ""
+}
+
+priv fn rust_field(mut fields: RustFields, key: str, value: str) {
+    match key {
+        "target" => { fields.target=value.clone() }
+        "message" => { fields.message=value.clone() }
+        "level" => { fields.level=value.clone() }
+        _ => {}
+    }
+}
+
+priv fn log_value(mut input: std.json.Pull, mut fields: LogFields, depth: u64, scope: str) -> bool fails { std.json.Bad } {
+    let kind = input.peek_kind()?
+    if kind!=.Array && kind!=.Object { input.skip_value()?; return true }
+    if depth>8 { return false }
+    if kind==.Array {
+        input.enter_array()?
+        while input.next_elem_kind()?.is_some() {
+            fields.members+=1
+            if fields.members>128 || !log_value(mut input,mut fields,depth+1,"")? { return false }
+        }
+        return true
+    }
+    input.enter_object()?
+    let seen = std.Set.new<str>()
+    while true {
+        let .Some(raw) = input.next_field_key()? else { break }
+        fields.members+=1
+        let key = std.json.key_str(raw)?
+        if fields.members>128 || !seen.insert(key.clone()) { return false }
+        if scope=="root" && one(key,"MESSAGE PRIORITY __CURSOR") { fields.journal=true }
+        if input.peek_kind()?!=.Str {
+            let child = if scope=="root" && key=="fields" { "fields" } else { "" }
+            if !log_value(mut input,mut fields,depth+1,child)? { return false }
+            continue
+        }
+        let value = input.read_str()?
+        if scope=="fields" { rust_field(mut fields.nested,key,value) }
+        if scope!="root" { continue }
+        match key {
+            "__CURSOR" => { if printable(value,1024) { fields.cursor=value } }
+            "PRIORITY" => { fields.priority=value }
+            "MESSAGE" => { fields.body=value }
+            _ => rust_field(mut fields.root,key,value)
+        }
+    }
+    true
+}
+
+fn log_json(source: str, raw: [u8], envelope: bool) -> LogLine {
+    let input = std.json.Pull.with_surrogates(raw,.Reject)
+    let f = LogFields {}
+    try {
+        if input.peek_kind()?!=.Object || !log_value(mut input,mut f,1,"root")? || !input.at_end() { return LogLine {} }
+    } catch { std.json.Bad { .. } => return LogLine {} }
+    let result = LogLine { kind:"skip" }
+    if source=="journal" {
+        if one(f.priority,"0 1 2 3 4") {
+            let level = if f.priority=="4" { "warning" } else { "error" }
+            result=log_header("single",source,level,f.body,"")
+        }
+    } else if envelope && f.journal {
+        if f.body.trim().starts_with("{") { result=log_json(source,std.bytes.of_str(f.body),false) }
+        else { result=rust_line(f.body) }
+    } else {
+        if f.root.level=="" { f.root.level=f.nested.level }
+        if f.root.target=="" { f.root.target=f.nested.target }
+        if f.root.message=="" { f.root.message=f.nested.message }
+        return rust_record(f.root.level,f.root.target,f.root.message)
+    }
+    result.cursor=f.cursor
+    result
+}

@@ -1,0 +1,202 @@
+namespace icebase
+
+priv fn parsed(source: str, text: str) -> LogLine { log_line(source,std.bytes.of_str(text)) }
+
+priv fn check_clean(e: LogEvent) {
+    assert !e.template.contains("hidden") && !e.location.contains("hidden")
+    if e.source=="" { return }
+    let batch = LogBatch { platform:"news", origin:"web", batch_id:"0123456789abcdef0123456789abcdef",
+        source:e.source.clone(), level:e.level.clone(), template:e.template.clone(), location:e.location.clone() }
+    assert log_decode(std.bytes.of_str(log_encode(batch))).is_some()
+}
+
+// Simulate two reads. Only deliver a line once its LF arrives.
+priv fn fixture(source: str, text: str, words: str, site: str, level: str) {
+    let bytes = std.bytes.of_str("$text\n")
+    for cut in 0..bytes.len()+1 {
+        let frame = LogFrame {}
+        let buf = std.bytes.Bytes.new()
+        let count = 0u64
+        let start = 0u64
+        for end in [cut,bytes.len()] {
+            for i in start..end {
+                if bytes[i]!=10 { buf.push_byte(bytes[i]); continue }
+                let line = log_line(source,buf.view_of())
+                check_clean(line.event)
+                buf.clear()
+                let step = log_step(frame,line,false)
+                assert step.lost==0
+                check_clean(step.frame.event)
+                frame=step.frame
+                if step.event is .Some(e) {
+                    check_clean(e)
+                    assert e.source==source && e.template==words && e.location==site && e.level==level
+                    count+=1
+                }
+            }
+            start=end
+        }
+        let flush = log_step(frame,LogLine {},true)
+        if flush.event is .Some(e) {
+            check_clean(e)
+            assert e.source==source && e.template==words && e.location==site && e.level==level
+            count+=1
+        }
+        assert count==1 && flush.frame.lines==0 && flush.lost==0
+    }
+}
+
+test "parse logs php" {
+    fixture("php","[02-Jan-2026 12:00:00 UTC] [site] PHP Warning: Undefined array key \"hidden\" in /demo/theme/file.php on line 12\r\nPHP Notice: old","Undefined array key {value}","theme/file.php:12","warning")
+    fixture("php","PHP Fatal error: Uncaught Error: failed in /demo/lib/run.php:7\nStack trace:\n#0 /demo/lib/run.php(7): call('hidden')\n#1 {main}\n  thrown in /demo/lib/run.php on line 7","Uncaught Error: failed","lib/run.php:7","error")
+    fixture("php","[02-Jan-2026 12:00:00] WARNING: [pool www] child 123 said into stderr: \"PHP message: PHP Parse error: bad syntax in /demo/lib/run.php:8\"","bad syntax","lib/run.php:8","error")
+    fixture("php","WARNING: [pool www] child 123 said into stderr: \"pool full\"","pool full","","warning")
+    fixture("php","WordPress database error Timeout for query SELECT hidden FROM demo","Timeout","","error")
+    fixture("php","Error en la base de datos de WordPress Conexión perdida para la consulta SELECT hidden FROM demo","Conexión perdida","","error")
+    fixture("php","[site] ERROR: offline","offline","","error")
+    let cut = "WARNING: [pool www] child 123 said into stderr: \"PHP Fatal error: "
+    while cut.len()<1024 { cut.push("x") }
+    assert log_step(LogFrame {},parsed("php",cut),false).lost==1
+}
+
+test "parse logs nginx and filters" {
+    let head = "2026/01/02 12:00:00 [error] 12#0: *3 "
+    fixture("nginx","$head upstream timed out, client: 192.0.2.1, server: example.org, request: \"GET /hidden HTTP/1.1\", upstream: \"http://[2001:db8::1]/\", host: \"example.org\", referrer: \"https://example.org/\"","upstream timed out","","error")
+    let e = parsed("nginx","$head Access forbidden by rule").event
+    assert log_filter(e,false,false,.None).is_none()
+    assert log_filter(e,true,false,.Some([])).is_some()
+    assert log_filter(e,false,false,.Some(["FORBIDDEN"])).is_none()
+    let w = parsed("nginx","2026/01/02 12:00:00 [warn] 1#2: retry").event
+    assert log_filter(w,true,false,.None).is_none()
+    let .Some(clean) = log_filter(w,false,true,.None) else { assert false; return }
+    assert clean.template=="" && clean.level=="warning"
+}
+
+test "parse logs rust" {
+    fixture("rust","2026-01-02T12:00:00Z  \u{001b}[31mERROR\u{001b}[0m app::index: failed token=hidden","failed token={value}","app::index","error")
+    fixture("rust","[2026-01-02T12:00:00Z \u{001b}[33mWARN \u{001b}[0m app::index] retry","retry","app::index","warning")
+    fixture("rust",r#"{"level":"ERROR","fields":{"message":"timeout"},"target":"app::index"}"#,"timeout","app::index","error")
+    fixture("rust","thread 'main' panicked at src/x.rs:10:5:\nindex failed\nstack backtrace:\n   0: hidden","index failed","src/x.rs:10","error")
+    fixture("rust","thread 'main' panicked at 'index failed', src/x.rs:10:5","index failed","src/x.rs:10","error")
+    fixture("rust","{\"PRIORITY\":\"6\",\"MESSAGE\":\"thread 'main' panicked at src/x.rs:10:5:\"}\n{\"MESSAGE\":\"index failed\"}","index failed","src/x.rs:10","error")
+}
+
+test "parse logs journal" {
+    fixture("journal",r#"{"PRIORITY":"3","MESSAGE":"out of memory"}"#,"out of memory","","error")
+    for msg in ["null","[97,98]"] {
+        let data = "{\"__CURSOR\":\"s=ab;i=1\",\"PRIORITY\":\"4\",\"MESSAGE\":$msg}"
+        assert parsed("journal",data).cursor=="s=ab;i=1"
+        fixture("journal",data,"","","warning")
+    }
+    for bad in [r#"{"PRIORITY":"3","\u0050RIORITY":"2"}"#,r#"{"PRIORITY":"3","x":{"a":1,"a":2}}"#,r#"{"PRIORITY":"3","x":[[[[[[[[0]]]]]]]]}"#,r#"{"PRIORITY":"3","MESSAGE":"\ud800"}"#] {
+        assert parsed("journal",bad).event.source==""
+    }
+}
+
+test "parse logs text" {
+    fixture("text","\r\njob ERROR: retry 42\r\nordinary output","retry {number}","","error")
+    fixture("text","task panicked at startup","panicked at startup","","error")
+    let trace = "Traceback (most recent call last):\n  File \"demo.py\", line 3\n    raise ValueError('ERROR hidden')\nValueError: old"
+    fixture("text","$trace\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"demo.py\", line 7\nRuntimeError: failed","RuntimeError: failed","","error")
+    for line in ["noERROR","error","ERRORS","", "   "] { assert log_step(LogFrame {},parsed("text",line),false).event.is_none() }
+}
+
+test "parse logs bounds" {
+    let f = log_step(LogFrame {},parsed("php","PHP Fatal error: bad"),false).frame
+    let lost = 0i64
+    for i in 0..120 {
+        let step = log_step(f,parsed("php","#0 call()"),false)
+        lost+=step.lost
+        assert step.event.is_none()
+        f=step.frame
+    }
+    assert lost==1 && f.draining
+    let next = log_step(f,parsed("php","PHP Warning: next"),false)
+    assert next.event.is_none() && next.frame.event.template=="next"
+    for source in LOG_SOURCES.split(" ") {
+        assert log_line(source,Vec.filled<u8>(65537,65)).lost
+        for i in 0..256 {
+            let b = std.bytes.Bytes.new()
+            b.push_str("ERROR key=hidden ")
+            b.push_byte(i.to_u8())
+            let line = log_line(source,b.view_of())
+            if i>=128 { assert line.event.source=="" }
+            check_clean(line.event)
+            check_clean(log_step(LogFrame {},line,false).frame.event)
+        }
+    }
+}
+
+test "parse logs boundaries" {
+    let php = log_step(LogFrame {},parsed("php","PHP Fatal error: first"),false)
+    let warning = log_step(php.frame,parsed("php","PHP Warning: second"),false)
+    let .Some(first) = warning.event else { assert false; return }
+    assert first.template=="first"
+    let skip = log_step(warning.frame,parsed("php","PHP Notice: third"),false)
+    let .Some(second) = skip.event else { assert false; return }
+    assert log_filter(second,true,false,.None).is_none() && skip.frame.lines==0
+    fixture("php","PHP Fatal error: failed\n  thrown in /demo/lib/file.php on line 9","failed","lib/file.php:9","error")
+    fixture("php","PHP Uncaught Error: missing in /demo/../file.php:5","Uncaught Error: missing","","error")
+    fixture("rust","thread 'main' panicked at src/x.rs:10:5:\n2026-01-02T12:00:00Z INFO app: ready","panicked","src/x.rs:10","error")
+    fixture("rust","thread 'main' panicked at src/x.rs:10:5: cache full","cache full","src/x.rs:10","error")
+    fixture("rust",r#"{"level":"WARN","message":"slow","target":"../app"}"#,"slow","","warning")
+    fixture("text","Traceback (most recent call last):\n    ERROR fake\nValueError: ERROR reading","ValueError: ERROR reading","","error")
+    let trace = log_step(LogFrame {},parsed("text","Traceback (most recent call last):"),false).frame
+    for i in 0..99 { trace=log_step(trace,parsed("text","  File \"demo.py\""),false).frame }
+    let drop = log_step(trace,parsed("text","ValueError: bad"),false)
+    assert drop.lost==1
+    assert log_step(drop.frame,parsed("text","FATAL next"),false).event.is_some()
+    let json = "{\"PRIORITY\":\"1\",\"x\":[0"
+    for i in 0..125 { json.push(",0") }
+    assert parsed("journal","$json]}").event.level=="error" && parsed("journal","$json]}").event.source=="journal"
+    assert parsed("journal","$json,0]}").event.source==""
+    assert parsed("journal",r#"{"PRIORITY":"5","MESSAGE":"ignored","__CURSOR":"s=ab"}"#).cursor=="s=ab"
+    let e = parsed("text","ERROR Échec réseau").event
+    assert log_filter(e,true,true,.Some(["échec"])).is_none()
+}
+
+test "parse logs malformed input" {
+    let alphabet = [" ",":","{","}","[","]","0","'","\\","\u{001b}","\"","#","@","é","東","/","\r","m","_","ERROR"," in ","', "]
+    let seed = 79u64
+    for i in 0..500 {
+        let junk = ""
+        for j in 0..(i%80) {
+            seed=(seed*48271)%2147483647
+            junk.push(alphabet[seed%alphabet.len()])
+        }
+        for source in LOG_SOURCES.split(" ") {
+            let prefix = match source {
+                "rust" => "thread 'main' panicked at "
+                "php" => "PHP Warning: "
+                "nginx" => "2026/01/02 12:00:00 [crit] 1#0: "
+                "journal" => "{\"PRIORITY\":\"3\",\"MESSAGE\":"
+                _ => "ERROR "
+            }
+            check_clean(parsed(source,junk).event)
+            let line = parsed(source,"$prefix$junk")
+            check_clean(line.event)
+            check_clean(log_step(LogFrame {},line,false).frame.event)
+        }
+    }
+}
+
+test "parse logs source framing" {
+    fixture("php","[site] [ERROR] task failed","task failed","","error")
+    fixture("php","[02-Jan-2026 12:00:00 UTC] Error en la base de datos de WordPress: Falló para la consulta SELECT hidden","Falló","","error")
+    fixture("rust","thread 'worker' (123) panicked at src/tasks.rs:6:7: timeout","timeout","src/tasks.rs:6","error")
+    fixture("rust",r#"{"fields":{"level":"ERROR","target":"app::job","message":"timeout"}}"#,"timeout","app::job","error")
+    for level in ["crit","error","alert","emerg"] {
+        assert parsed("nginx","2026/01/02 12:00:00 [$level] 12#0: denied").event.template=="denied"
+    }
+    assert parsed("nginx","192.0.2.1 - - [02/Jan/2026:12:00:00 +0000] \"GET / HTTP/1.1\" 500 0").event.source==""
+    for msg in ["[site] debug output","PHP Notice: ignored","[pool www] pid 123","not PHP Fatal error: fake"] {
+        assert log_step(LogFrame {},parsed("php",msg),false).frame.lines==0
+    }
+    let f = log_step(LogFrame {},parsed("php","PHP Fatal error: failed"),false).frame
+    for i in 0..99 {
+        let step = log_step(f,parsed("php","#$i call('hidden')"),false)
+        assert step.event.is_none() && step.lost==0
+        f=step.frame
+    }
+    assert log_step(f,LogLine {},true).event.is_some()
+}

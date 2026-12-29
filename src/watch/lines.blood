@@ -1,0 +1,221 @@
+namespace icebase
+
+// The reader supplies one complete line without LF. Keep indentation for Python.
+fn log_line(source: str, line: [u8]) -> LogLine {
+    if line.len()>LOG_LINE_BYTES { return LogLine { lost:true } }
+    let text = std.text.from_utf8_slice(line) ?? ""
+    let s = text.trim()
+    if s=="" { return LogLine { kind:"blank" } }
+    match source {
+        "php" => php_line(s,true)
+        "nginx" => nginx_line(s)
+        "text" => text_line(s,begins(text," \t"))
+        "journal" => log_json(source,line,true)
+        "rust" => if s.starts_with("{") { log_json(source,line,true) } else { rust_line(s) }
+        _ => LogLine {}
+    }
+}
+
+fn log_header(kind: str, source: str, level: str, message: str, site: str) -> LogLine {
+    let location = if log_location(source,site) { site.clone() } else { "" }
+    LogLine { kind:kind.clone(), event:LogEvent { source:source.clone(), level:level.clone(),
+        template:log_scrub(message), location } }
+}
+
+priv fn last_pair(s: str, sep: str) -> std.text.Pair {
+    std.text.rsplit_once(s,sep) ?? std.text.Pair { before:"", after:s.clone() }
+}
+
+priv fn file_line(path: str, number: str) -> str {
+    let file = last_pair(path,"/")
+    let dir = last_pair(file.before,"/")
+    "${dir.after}/${file.after}:$number"
+}
+
+priv fn php_message(kind: str, level: str, s: str) -> LogLine {
+    let at = last_pair(" $s"," in ")
+    if at.before!="" || s.starts_with("in ") {
+        let sep = if at.after.contains(" on line ") { " on line " } else { ":" }
+        let path = last_pair(at.after,sep)
+        if path.before!="" && fits(path.after,LOG_LINE_BYTES,DIGITS) {
+            return log_header(kind,"php",level,at.before,file_line(path.before,path.after))
+        }
+    }
+    log_header(kind,"php",level,s,"")
+}
+
+priv fn php_line(raw: str, outer: bool) -> LogLine {
+    let s = raw.clone()
+    let tagged = false
+    for i in 0..3 {
+        if !s.starts_with("[") || !s.contains("]") { break }
+        let tag = split_first(s,"]")
+        let label = tag.before[1..tag.before.len()]
+        s=tag.after.trim()
+        if one(label,"ERROR FATAL CRITICAL WARN WARNING") {
+            let level = if one(label,"WARN WARNING") { "warning" } else { "error" }
+            return php_message("php",level,s)
+        }
+        if !begins(label,DIGITS) { tagged=true }
+    }
+    let first = split_first(s,":")
+    if outer && first.after.trim().starts_with("[pool ") && first.after.contains("] child ") {
+        let child = split_first(first.after,"] child ").after
+        let wrap = split_first(child," said into stderr: \"")
+        if !fits(wrap.before,20,DIGITS) { return LogLine {} }
+        if wrap.after.len()<1 || !wrap.after.ends_with("\"") { return LogLine { kind:"cut", lost:true } }
+        let inside = wrap.after[0..wrap.after.len()-1].trim()
+        let inner = php_line(inside,false)
+        if inner.kind!="" { return inner }
+        if !one(first.before,"ERROR WARNING ALERT") { return LogLine { kind:"skip" } }
+        let level = if first.before=="WARNING" { "warning" } else { "error" }
+        return php_message("php",level,inside)
+    }
+    if s.starts_with("PHP message:") { s=split_first(s,":").after.trim() }
+    let php = s.starts_with("PHP ")
+    if php { s=s[4..s.len()].trim() }
+    if s.starts_with("Stack trace:") || s.starts_with("#") { return LogLine { kind:"stack" } }
+    if s.starts_with("thrown in ") { return php_message("thrown","error",s[7..s.len()]) }
+    for prefix in ["WordPress database error","Error en la base de datos de WordPress","Error de la base de datos de WordPress"] {
+        if s.starts_with(prefix) {
+            let msg = s[prefix.len()..s.len()].trim()
+            if msg.starts_with(":") { msg=msg[1..msg.len()].trim() }
+            for marker in [" for query "," para la consulta "," para consulta "] { msg=split_first(msg,marker).before }
+            return php_message("php","error",msg)
+        }
+    }
+    let pair = split_first(s,":")
+    if pair.before=="Warning" || (tagged && one(pair.before,"WARN WARNING")) {
+        return php_message("php","warning",pair.after.trim())
+    }
+    if pair.before=="Fatal error" || pair.before=="Parse error" || (tagged && one(pair.before,"ERROR FATAL CRITICAL")) {
+        return php_message("php","error",pair.after.trim())
+    }
+    if s.starts_with("Uncaught ") { return php_message("php","error",s) }
+    if php || tagged || s.starts_with("Notice:") { return LogLine { kind:"skip" } }
+    LogLine {}
+}
+
+priv fn nginx_line(s: str) -> LogLine {
+    if s.len()<24 || s.byte(4)!=47 || s.byte(7)!=47 || s.byte(10)!=32 || s.byte(13)!=58
+        || s.byte(16)!=58 || s.byte(19)!=32 || s.byte(20)!=91 { return LogLine {} }
+    for i in 0..19 {
+        if i!=4 && i!=7 && i!=10 && i!=13 && i!=16 && (s.byte(i)<48 || s.byte(i)>57) { return LogLine {} }
+    }
+    let level = split_first(s[21..s.len()].clone(),"] ")
+    let pid = split_first(level.after,": ")
+    let ids = split_first(pid.before,"#")
+    if !fits(ids.before,20,DIGITS) || !fits(ids.after,20,DIGITS) { return LogLine {} }
+    if !one(level.before,"error crit alert emerg warn") { return LogLine { kind:"skip" } }
+    let msg = pid.after.trim()
+    if msg.starts_with("*") {
+        let conn = split_first(msg," ")
+        if fits(conn.before[1..conn.before.len()],20,DIGITS) { msg=conn.after.trim() }
+    }
+    let severity = if level.before=="warn" { "warning" } else { "error" }
+    log_header("single","nginx",severity,split_first(msg,", client:").before,"")
+}
+
+priv fn without_color(s: str) -> str {
+    if !s.contains("\u{001b}[") { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i<s.len() {
+        if s.byte(i)==27 && i+1<s.len() && s.byte(i+1)==91 {
+            i+=2
+            while i<s.len() && ((s.byte(i)>=48 && s.byte(i)<=57) || s.byte(i)==59) { i+=1 }
+            if i<s.len() && s.byte(i)==109 { i+=1 }
+        } else {
+            out.push_byte(s.byte(i))
+            i+=1
+        }
+    }
+    out.to_str() ?? ""
+}
+
+fn rust_record(level: str, target: str, message: str) -> LogLine {
+    if !one(level,"ERROR WARN") { return LogLine { kind:"skip" } }
+    let severity = if level=="WARN" { "warning" } else { "error" }
+    log_header("single","rust",severity,message,target)
+}
+
+priv fn rust_panic(rest: str) -> LogLine {
+    let msg = ""
+    let path = rest.clone()
+    if rest.starts_with("'") && (rest.find_from("', ",1) ?? 0u64)>0 {
+        let old = last_pair(rest,"', ")
+        msg=old.before[1..old.before.len()].clone()
+        path=old.after
+    } else {
+        let parts = split_first(rest,": ")
+        path=parts.before
+        msg=parts.after
+    }
+    if path.ends_with(":") { path=path[0..path.len()-1].clone() }
+    let column = last_pair(path,":")
+    let file = last_pair(column.before,":")
+    let site = if fits(column.after,9,DIGITS) { file_line(file.before,file.after) } else { "" }
+    if msg!="" { return log_header("single","rust","error",msg,site) }
+    log_header("panic","rust","error","panicked",site)
+}
+
+fn rust_line(raw: str) -> LogLine {
+    let s = without_color(raw).trim()
+    if s.starts_with("thread '") && s.contains(" panicked at ") {
+        let panic = split_first(s," panicked at ")
+        let id = split_first(panic.before,"' (").after
+        if panic.before.ends_with("'") || (id.ends_with(")") && fits(id[0..id.len()-1],20,DIGITS)) {
+            return rust_panic(panic.after)
+        }
+    }
+    let bracket = s.starts_with("[")
+    let parts = if bracket { split_first(s,"]") } else { split_first(s,": ") }
+    let time = split_first(parts.before," ")
+    let level = split_first(time.after.trim()," ")
+    if begins(time.before,"[0123456789") && one(level.before,"ERROR WARN INFO DEBUG TRACE") {
+        return rust_record(level.before,level.after.trim(),parts.after.trim())
+    }
+    if fits(parts.before,9,DIGITS) || s.starts_with("at ") { return LogLine {} }
+    if s=="" || s.starts_with("stack backtrace:") || s.starts_with("note: ") { return LogLine {} }
+    log_header("detail","rust","error",s,"")
+}
+
+priv fn marker_char(b: u8) -> bool {
+    (b>=48 && b<=57) || (b>=65 && b<=90) || (b>=97 && b<=122) || b==95 || b>=128
+}
+
+priv fn text_line(s: str, indented: bool) -> LogLine {
+    if s=="Traceback (most recent call last):" { return LogLine { kind:"trace" } }
+    if s=="During handling of the above exception, another exception occurred:"
+        || s=="The above exception was the direct cause of the following exception:" { return LogLine { kind:"chain" } }
+    let name = split_first(s,":").before
+    let exception = !indented && binary_name(name)
+    if exception && (name.ends_with("Error") || name.ends_with("Exception")) {
+        return log_header("exception","text","error",s,"")
+    }
+    let i = 0u64
+    while i<s.len() {
+        // Never start a message in the middle of a quoted value.
+        let b = s.byte(i)
+        if b==34 || b==39 || b==96 {
+            i+=1
+            while i<s.len() {
+                let c = s.byte(i)
+                i+=1
+                if c==b { break }
+                if c==92 && i<s.len() { i+=1 }
+            }
+            continue
+        }
+        if !marker_char(b) { i+=1; continue }
+        let start = i
+        while i<s.len() && marker_char(s.byte(i)) { i+=1 }
+        let word = s[start..i]
+        if !one(word,"ERROR FATAL CRITICAL panicked") { continue }
+        let msg = if word=="panicked" { s[start..s.len()].clone() } else { s[i..s.len()].trim() }
+        if msg.starts_with(":") { msg=msg[1..msg.len()].trim() }
+        return log_header("single","text","error",msg,"")
+    }
+    if exception { return log_header("exception","text","error",s,"") }
+    LogLine {}
+}

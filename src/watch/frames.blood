@@ -1,0 +1,64 @@
+namespace icebase
+
+// None selects the source default. An explicit empty list turns it off.
+fn log_filter(event: LogEvent, words: bool, warnings: bool, ignore: Option<Vec<str>>) -> Option<LogEvent> {
+    if event.source=="" || (event.level=="warning" && !warnings) { return .None }
+    let template = std.text.lower(event.template)
+    if ignore is .Some(phrases) {
+        for phrase in phrases {
+            if phrase!="" && template.contains(std.text.lower(phrase)) { return .None }
+        }
+    } else if event.source=="nginx" && template.contains("access forbidden by rule") { return .None }
+    let clean = event.clone()
+    if !words { clean.template="" }
+    .Some(move clean)
+}
+
+priv fn finish_log(frame: LogFrame) -> LogStep {
+    if frame.draining || frame.event.source=="" { return LogStep {} }
+    LogStep { event:.Some(frame.event.clone()) }
+}
+
+priv fn continue_log(frame: LogFrame, line: LogLine) -> LogStep {
+    let next = frame.clone()
+    if line.kind=="exception" { next.kind="end" }
+    if one(line.kind,"chain trace") { next.kind=line.kind.clone() }
+    // Keep tracking boundaries while draining, without retaining any words.
+    if frame.draining { return LogStep { frame:move next } }
+    if line.lost || frame.lines>=LOG_ENTRY_LINES {
+        return LogStep { frame:LogFrame { kind:next.kind, draining:true, lines:LOG_ENTRY_LINES }, lost:1 }
+    }
+    next.lines+=1
+    if line.kind=="thrown" && line.event.location!="" { next.event.location=line.event.location.clone() }
+    if line.kind=="detail" {
+        next.event.template=line.event.template.clone()
+        return finish_log(next)
+    }
+    if line.kind=="exception" { next.event=line.event.clone() }
+    LogStep { frame:move next }
+}
+
+// A second pending event is needed when a single-line header closes a
+// multiline entry. Emit it at the following boundary or on idle.
+fn log_step(frame: LogFrame, line: LogLine, idle: bool) -> LogStep {
+    if idle { return finish_log(frame) }
+    if line.lost {
+        if line.kind!="cut" && frame.lines>0 && frame.kind!="single" { return continue_log(frame,line) }
+        let step = finish_log(frame)
+        step.lost=1
+        return step
+    }
+    if (frame.kind=="php" && one(line.kind,"stack thrown blank"))
+        || (frame.kind=="panic" && line.kind=="detail")
+        || (frame.kind=="trace" && line.kind!="trace")
+        || (frame.kind=="end" && one(line.kind,"blank chain"))
+        || (frame.kind=="chain" && one(line.kind,"blank trace")) {
+        return continue_log(frame,line)
+    }
+    let step = finish_log(frame)
+    if line.kind=="single" && step.event.is_none() { return LogStep { event:.Some(line.event.clone()) } }
+    if one(line.kind,"php panic trace single") {
+        step.frame=LogFrame { kind:line.kind.clone(), event:line.event.clone(), lines:1 }
+    }
+    step
+}
