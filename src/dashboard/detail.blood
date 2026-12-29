@@ -14,6 +14,7 @@ fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str ne
     let next = history_link(pos+1,pos+1<count,url,false)
     let received = string(report,"received")
     let details = parse_body(std.bytes.of_str(string(report,"payload")),7)
+    if string(report,"type")=="log" { return log_html(details,received,prev,next,pos,count) }
     let encoded = details.encode().replace("/","\\/")
     let digest = hash_hex("$received$encoded",b"")
     if digest.len()<12 { return "" }
@@ -68,7 +69,7 @@ fn issue_detail(issue: std.json.Value, report: std.json.Value, pos: i64, url: st
     }
     out.push("</form>
                 <div class=\"reports\"><h3>Recent reports</h3>
-                    ${report_html(report,pos,count,url)}                </div>
+                    ${report_html(report,pos,number(issue,"batches"),url)}                </div>
             ")
     out
 }

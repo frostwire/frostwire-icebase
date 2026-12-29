@@ -98,6 +98,7 @@ fn cli_title(r: std.json.Value) -> str needs { Settings } {
 }
 
 fn issue_title(r: std.json.Value, raw: bool) -> str needs { Settings } {
+    if string(r,"report_type")=="log" { return log_title(r) }
     if !raw && test_report(r) { return "Test report · IcebaseTestCrash" }
     if app_kind(string(r,"platform"))=="native" { return clean_title(cli_title(r)) }
     let kind = string(r, "report_type")

@@ -52,6 +52,11 @@ fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
     if has(args,"kind") && (!one(kind,event_choices()) || (has(args,"product") && app_kind(string(args,"product"))!="server")) {
         return invalid_arg("invalid server report kind")
     }
+    for key in ["origin","source","level"] {
+        if has(args,key) && (log_filter(args,key)=="" || (has(args,"product") && app_kind(string(args,"product"))!="logs")) {
+            return invalid_arg("invalid log filter")
+        }
+    }
     let build = string(args, "build")
     if !field(args,"build").is_null() && !release_value(Settings.get("","mcp_build","token"),build) {
         if !digit_filter() { return invalid_arg("build must be 1..32 letters, digits, dots, hyphens or underscores") }
@@ -66,6 +71,7 @@ fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
     if limit < 1 || limit > 200 { return invalid_arg("limit must be between 1 and 200") }
     issue_list(issue_page(IssueFilter {
         status: field(args,"status").as_str() ?? "open", build, os: string(args,"os"),
+        origin: string(args,"origin"), source: string(args,"source"), level: string(args,"level"),
         kind, platform: string(args,"product"), since, fingerprint: "", limit
     }))
 }

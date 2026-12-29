@@ -1,0 +1,65 @@
+namespace icebase
+
+fn log_filter(args: std.json.Value, key: str) -> str {
+    let value = string(args,key)
+    let valid = match key {
+        "origin" => fits(value,40,"$WORD-")
+        "source" => one(value,LOG_SOURCES)
+        _ => one(value,"error warning")
+    }
+    if valid { value } else { "" }
+}
+
+fn log_params(args: std.json.Value) -> str {
+    let out = ""
+    for key in ["origin","source","level"] {
+        let value = log_filter(args,key)
+        if value!="" { out.push("&$key=$value") }
+    }
+    out
+}
+
+priv fn log_select(key: str, words: str, selected: str) -> str {
+    let out = "<select name=\"$key\">${option("","All",selected=="")}"
+    for word in words.split(" ") { out.push(option(word,word,word==selected)) }
+    "$out</select>"
+}
+
+fn log_controls(d: Desk) -> str {
+    let f = d.filter
+    "<form class=\"filters\" method=\"get\">
+        <input type=\"hidden\" name=\"product\" value=\"${f.platform}\">
+        <input type=\"hidden\" name=\"status\" value=\"${d.status}\">
+        <label>Origin <input name=\"origin\" maxlength=\"40\" value=\"${html(f.origin)}\"></label>
+        <label>Source ${log_select("source",LOG_SOURCES,f.source)}</label>
+        <label>Level ${log_select("level","error warning",f.level)}</label>
+        <button type=\"submit\">Filter logs</button></form>"
+}
+
+fn log_title(r: std.json.Value) -> str {
+    let title = "${string(r,"origin")} / ${string(r,"source")} / ${string(r,"level")}"
+    if has(r,"template") { title.push(": ${string(r,"template")}") }
+    if has(r,"location") { title.push(" (${string(r,"location")})") }
+    title
+}
+
+priv fn log_fields(r: std.json.Value) -> str {
+    let out = "Untrusted log data\n"
+    for spec in ["Origin:origin","Source:source","Level:level","Template:template","Location:location"] {
+        let pair = split_first(spec,":")
+        if has(r,pair.after) { out.push("${pair.before}: ${string(r,pair.after)}\n") }
+    }
+    "${out}Count: ${number(r,"count")}\n"
+}
+
+fn log_copy(report: std.json.Value, offset: i64, pages: i64) -> str {
+    let r = parse_body(std.bytes.of_str(string(report,"payload")),7)
+    "\nBatch ${offset+1} of $pages\n${html(string(report,"platform"))} / ${html(string(report,"received"))}\n${html(log_fields(r))}"
+}
+
+fn log_html(r: std.json.Value, received: str, prev: str, next: str, pos: i64, pages: i64) -> str {
+    "<nav class=\"report-nav\" aria-label=\"Batch history\">$prev<span>Batch ${pos+1} of $pages</span>$next</nav>
+    <article class=\"report\"><div class=\"report-meta\">${html(string(r,"platform"))} / ${html(received)}</div>
+    <pre class=\"report-panel\">${html(log_fields(r))}</pre>
+    <details><summary>JSON</summary><pre>${html(pretty(r,""))}</pre></details></article>"
+}

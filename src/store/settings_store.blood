@@ -94,15 +94,18 @@ fn managed(id: str) -> bool needs { Settings } { Settings.get(id,"managed","")==
 // fingerprints by row id. Recount only when the stored total would fall
 // to zero or below. A stale total cannot tell us when to delete an issue.
 fn prune_reports(before: str) -> bool needs { Native } {
-    exec(c"CREATE TEMP TABLE IF NOT EXISTS expiring(id INTEGER PRIMARY KEY, fp TEXT NOT NULL)")
+    exec(c"CREATE TEMP VIEW IF NOT EXISTS weighted_reports AS SELECT *,
+        CASE WHEN report_type='log' AND json_valid(payload_json)
+            THEN coalesce(json_extract(payload_json,'$.count'),1) ELSE 1 END AS weight FROM reports")
+    && exec(c"CREATE TEMP TABLE IF NOT EXISTS expiring(id INTEGER PRIMARY KEY, fp TEXT NOT NULL, weight INTEGER NOT NULL)")
     && exec(c"DELETE FROM expiring")
-    && run(c"INSERT INTO expiring SELECT id,issue_fingerprint FROM reports WHERE received_at<?1
+    && run(c"INSERT INTO expiring SELECT id,issue_fingerprint,weight FROM weighted_reports WHERE received_at<?1
         ORDER BY received_at,id LIMIT 200",[before.clone()])>=0
     && exec(c"DELETE FROM reports WHERE id IN (SELECT id FROM expiring)")
     && exec(c"UPDATE issues SET occurrence_count=CASE WHEN occurrence_count>n THEN occurrence_count-n
-        ELSE (SELECT count(*) FROM reports WHERE issue_fingerprint=fp) END, viewed_count=max(0,viewed_count-n),
+        ELSE (SELECT coalesce(sum(weight),0) FROM weighted_reports WHERE issue_fingerprint=fp) END, viewed_count=max(0,viewed_count-n),
         first_seen_at=coalesce((SELECT received_at FROM reports WHERE issue_fingerprint=fp ORDER BY id LIMIT 1),first_seen_at)
-        FROM (SELECT fp,count(*) AS n FROM expiring GROUP BY fp) WHERE fingerprint=fp")
+        FROM (SELECT fp,sum(weight) AS n FROM expiring GROUP BY fp) WHERE fingerprint=fp")
     && exec(c"DELETE FROM issues WHERE fingerprint IN (SELECT fp FROM expiring)
         AND NOT EXISTS (SELECT 1 FROM reports WHERE issue_fingerprint=issues.fingerprint)")
 }

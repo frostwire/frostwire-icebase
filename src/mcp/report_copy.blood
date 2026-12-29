@@ -116,10 +116,15 @@ fn stack_trace(r: std.json.Value) -> str needs { Settings } {
     out
 }
 
+fn copy_title(r: std.json.Value, raw: bool) -> str needs { Settings } {
+    let title = issue_title(r,raw)
+    if string(r,"report_type")=="log" { html(title) } else { title }
+}
+
 fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str needs { Settings } {
     let oldest = title_report(issue)
-    let out = issue_title(oldest, false)
-    let raw = issue_title(oldest, true)
+    let out = copy_title(oldest,false)
+    let raw = copy_title(oldest,true)
     if raw != out { out.push("\nEvent: $raw") }
     let status = status_label(string(issue,"status"))
     let count = number(issue, "occurrences")
@@ -129,6 +134,7 @@ fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str 
     }
     out.push("First seen: ${string(issue,"first_seen")}\nLast seen: ${string(issue,"last_seen")}\n")
     if report.is_null() || offset == 9223372036854775807 { return out }
+    if string(report,"type")=="log" { return "$out${log_copy(report,offset,number(issue,"batches"))}" }
     out.push("\nReport ${offset+1} of $count\n${string(report,"version")} (${string(report,"build")})\n")
     out.push("${string(report,"platform")} / ${string(report,"type")} / ${string(report,"received")}\n")
     if string(report,"type")=="process_exit" { out.push("Importance across exits: ${string(report,"distribution")}\n") }

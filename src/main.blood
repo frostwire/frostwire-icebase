@@ -44,6 +44,12 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings
         if !valid_presence(body) { return problem(400, "invalid_presence") }
         if paused(field(body,"platform").as_str() ?? primary()) || heartbeat(body, now) { return http.Response.json(200, Accepted { accepted: true }) }
     } else {
+        let logs = app_kind(string(body,"platform"))=="logs"
+        let log = string(body,"report_type")=="log"
+        if logs || log {
+            if !logs || !log || probe { return problem(400,"invalid_report") }
+            return log_report(req,now)
+        }
         if !valid_report(body) { return problem(400, "invalid_report") }
         if probe {
             if save(body,now,true) { return http.Response.text(200,"icebase-rolled-back") }

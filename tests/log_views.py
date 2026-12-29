@@ -1,0 +1,70 @@
+"""One issue, two batches, weighted expiry and untrusted display text."""
+from html import unescape
+import json
+import re
+import secrets
+import tempfile
+
+from log_ingest import AUTH, BATCH, receiver
+from client import contains, equal
+
+
+def listing(c, **filters):
+    result = c.rpc("tools/call", dict(name="list_issues", arguments=filters))
+    assert not result["isError"], result
+    return json.loads(result["content"][0]["text"])["issues"]
+
+
+with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
+    c.post(BATCH, headers=AUTH)
+    [(fp,)] = c.sql("SELECT fingerprint FROM issues")
+    worker = dict(BATCH, batch_id=secrets.token_hex(16), origin="worker", source="rust",
+                  level="error", location="app::index")
+    c.post(worker, headers=AUTH)
+    c.at(3600)
+    c.post(dict(BATCH, batch_id=secrets.token_hex(16), location="theme/file.php:21", count=3), headers=AUTH)
+    filters = dict(origin="web", source="php", level="warning")
+    [issue] = listing(c, **filters)
+    equal((issue["occurrences"], issue["batches"]), (83, 2))
+    for key, value in filters.items():
+        equal(issue[key], value)
+    equal(issue["template"], BATCH["template"])
+    equal(issue["location"], BATCH["location"])
+    c.login()
+    for key, value in dict(origin="worker", source="rust", level="error").items():
+        equal(len(listing(c, **{key: value})), 1)
+        assert fp not in c.page(f"?{key}={value}")
+    equal(listing(c, origin="web", source="rust"), [])
+    c.tool("list_issues", error="invalid log filter", origin="bad&")
+    query = "?origin=web&source=php&level=warning&issue=" + fp
+    for index, line, count in [(0, 21, 3), (1, 12, 80), (99, 12, 80)]:
+        page = c.page(query + f"&report={index}")
+        copy = c.tool("get_issue", fingerprint=fp, report=min(index, 1))
+        contains(copy, "Occurrences: 83", f"Batch {min(index, 1)+1} of 2", f"Count: {count}",
+                 f"theme/file.php:{line}", BATCH["template"], "web", "php", "warning")
+        contains(page, 'name="origin"', 'name="source"', 'name="level"', f"theme/file.php:{line}")
+        equal(unescape(re.search(r'<textarea[^>]*>(.*?)</textarea>', page, re.S)[1]), copy)
+        assert "batch_id" not in page
+    equal(c.sql("SELECT viewed_count FROM issues WHERE fingerprint=?", (fp,)), [(83,)])
+    equal(issue["builds"], [83])
+    equal(issue["count"], 80)
+    # Force the fallback recount for a stale total as well as ordinary subtraction.
+    c.sql("UPDATE issues SET occurrence_count=1 WHERE fingerprint<>?", (fp,))
+    c.post(dict(worker, batch_id=secrets.token_hex(16), count=7), headers=AUTH)
+    c.at(86401)
+    equal(listing(c, origin="worker")[0]["occurrences"], 7)
+    equal(listing(c, **filters)[0]["occurrences"], 3)
+    equal(c.sql("SELECT viewed_count FROM issues WHERE fingerprint=?", (fp,)), [(3,)])
+    # Even a damaged stored template must stay data in every representation.
+    hostile = '</textarea><script>bad & "text"</script>'
+    c.sql("UPDATE reports SET payload_json=json_set(payload_json,'$.template',?) WHERE issue_fingerprint=?",
+          (hostile, fp))
+    page = c.page(query)
+    contains(page, "&lt;script&gt;")
+    assert "<script>bad" not in page
+    copy = c.tool("get_issue", fingerprint=fp)
+    assert "<script>" not in copy and "<script>" not in json.dumps(listing(c))
+    contains(copy, "Batch 1 of 1", "&lt;script&gt;")
+    c.at(93601)
+    equal(listing(c), [])
+print("PASS log views")

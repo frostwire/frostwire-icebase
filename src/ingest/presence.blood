@@ -1,7 +1,7 @@
 namespace icebase
 
 fn valid_presence(r: std.json.Value) -> bool needs { Settings } {
-    if !hex_id(string(r, "session_id")) { return false }
+    if app_kind(field(r,"platform").as_str() ?? primary())=="logs" || !hex_id(string(r, "session_id")) { return false }
     if r.len() == 1 { return Settings.get("","legacy_presence","first")=="first" }
     if !product(string(r, "platform")) || !between(field(r, "crash_reports"), 0, 1000) { return false }
     if !valid_release(r,true) { return false }

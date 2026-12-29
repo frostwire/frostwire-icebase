@@ -16,7 +16,10 @@ It already works for FrostWire, written in PHP. This project is the rewrite in
    ([PARITY.md](PARITY.md)). It opens the existing databases without a migration.
 2. **Installed with one command**, on a small server, next to whatever runs there already.
 3. **Far fewer resources**: one process, no PHP, no Redis. We publish measurements, not guesses.
-4. **Private by design.** No IP addresses, user agents, device or installation identifiers or logs.
+4. **Private by design.** No IP addresses, user agents, device or installation identifiers or raw logs.
+   An opt-in [logs app](LOGS.md) accepts a masked template of up to 200 UTF-8 bytes and an optional
+   file suffix with line or Rust target. Names and secrets that look like ordinary words can survive
+   masking. Use neutral origins and set `words = "no"` to omit templates. Locations can still identify a project.
    For a missing class, the app may send the full error message as the class name if it fits the class name format and has at most 200 characters. It sends no other error messages.
    Reports with unknown fields are refused, so a client can't send them by accident.
 

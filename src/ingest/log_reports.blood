@@ -1,0 +1,28 @@
+namespace icebase
+
+// Request.header alone returns the first value even when a second is present.
+priv fn log_authorized(req: http.Request, id: str) -> bool needs { Settings, Native } {
+    let span = req.head.headers
+    let start = span.off.to_u64()
+    let lines = std.text.from_utf8_slice(req.rx.view_of()[start..start+span.len.to_u64()]) ?? return false
+    let count = 0u64
+    for line in lines.lines() {
+        if split_first(line,":").before.eq_ignore_ascii_case("authorization") { count+=1 }
+    }
+    let header = req.header("Authorization") ?? ""
+    count==1 && checked_digest(header.strip_prefix("Bearer ") ?? "")!=""
+        && authorized(header,Settings.get(id,"digest",""))
+}
+
+fn log_report(req: http.Request, now: i64) -> http.Response needs { Settings, Native, std.sys.Env } {
+    let raw = req.body_bytes()
+    if raw.len>2048 { return problem(413,"request_too_large") }
+    let .Some(batch) = log_decode(raw) else { return problem(400,"invalid_report") }
+    if !log_authorized(req,batch.platform) { return problem(401,"unauthorized") }
+    if paused(batch.platform) { return http.Response.json(202,Accepted { accepted: true }) }
+    match save_log(batch,now) {
+        .Accepted => http.Response.json(202,Accepted { accepted: true })
+        .Limited => problem(429,"rate_limited")
+        .Failed => problem(503,"temporarily_unavailable")
+    }
+}

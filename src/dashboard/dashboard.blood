@@ -47,6 +47,7 @@ fn after_change(platform: str, params: std.json.Value) -> str needs { Settings }
     }
     let kind = chosen_event(params,platform)
     if kind!="" { query.push("&kind=$kind") }
+    if app_kind(platform)=="logs" { query.push(log_params(params)) }
     "?$query"
 }
 
@@ -113,6 +114,13 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let f = IssueFilter { kind: kind.clone(), status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
         os: os.clone(), platform: platform.clone(), fingerprint: "", since: "", limit: PAGE_SIZE, offset }
     let url = filters_url(platform,status,build,os,kind)
+    let logs = app_kind(platform)=="logs"
+    if logs {
+        f.origin=log_filter(args,"origin")
+        f.source=log_filter(args,"source")
+        f.level=log_filter(args,"level")
+        url.push(log_params(args))
+    }
     if offset > 0 { url.push("&page=$num") }
     let selected = string(args,"issue")
     let detail = ""
@@ -123,7 +131,8 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
         let count = number(issue,"occurrences")
         if count > 0 {
             let pos = index_param(args,"report")
-            if pos >= count { pos = count-1 }
+            let pages = number(issue,"batches")
+            if pos >= pages { pos = pages-1 }
             let reports = report_at(selected,pos)
             if reports.is_null() { return unavailable() }
             detail = issue_detail(issue,first_row(reports),pos,"$url&issue=$selected",csrf)
@@ -143,6 +152,7 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
         tabs.push(key)
     }
     let desk = Desk { csrf: csrf.clone(), filter: f, status, builds, counts, tabs, url, selected }
+    if logs { return page(200,desk_html(desk,rows,0,0,error,log_controls(desk),detail,v.path=="/admin")) }
     let (short,long) = live_counts(platform,v.now)
     let span = choice(args,"metrics",RANGES,"24h")
     let metrics = release_series(platform,span,3,v.now)

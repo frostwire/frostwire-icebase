@@ -1,0 +1,48 @@
+namespace icebase
+
+@derive(Copy)
+enum LogResult { Accepted, Limited, Failed }
+
+// Logs have no builds, so a closed error reopens as soon as it happens again.
+priv fn write_log(batch: LogBatch, now: i64) -> bool needs { Native, std.sys.Env } {
+    let fp = log_group(batch)
+    if fp=="" || !database(REPORTS) || !exec(c"BEGIN IMMEDIATE") { return false }
+    let at = stamp(now)
+    finish(run(c"INSERT INTO issues(fingerprint,status,first_seen_at,last_seen_at,occurrence_count)
+        VALUES(?1,'open',?2,?2,?3) ON CONFLICT(fingerprint) DO UPDATE SET
+        last_seen_at=?2, occurrence_count=occurrence_count+excluded.occurrence_count,
+        status=CASE status WHEN 'closed' THEN 'open' ELSE status END
+        WHERE occurrence_count<=9223372036854775807-excluded.occurrence_count",
+        [fp.clone(),at.clone(),"${batch.count}"])==1
+        && run(c"INSERT INTO reports(issue_fingerprint,received_at,report_type,platform,app_version,app_build,os_family,payload_json)
+            VALUES(?1,?2,'log',?3,'unknown','0','linux',json_remove(?4,'$.batch_id'))",
+            [fp,at,batch.platform.clone(),log_encode(batch)])==1)
+}
+
+// The single request thread keeps LIVE open across the REPORTS transaction.
+// Only new keys use the app budget, so retries still work at the limit.
+priv fn reserve_log(batch: LogBatch, now: i64) -> LogResult needs { Native, std.sys.Env } {
+    if run(c"DELETE FROM recent WHERE expiry<=?1",["$now"])<0 { return .Failed }
+    let prefix = "log|${batch.platform}|"
+    let expiry = now+7200
+    let fresh = run(c"INSERT OR IGNORE INTO recent VALUES(?1,?2)",["$prefix${batch.batch_id}","$expiry"])
+    if fresh==0 { return .Accepted }
+    if fresh!=1 { return .Failed }
+    let used = run(c"SELECT count(*) FROM recent INDEXED BY by_expiry
+        WHERE expiry>?1 AND state GLOB ?2",["${expiry-60}","$prefix*"])
+    if used>200 { return .Limited }
+    if used<1 { return .Failed }
+    let ok = write_log(batch,now)
+    if database(LIVE) && ok { return .Accepted }
+    .Failed
+}
+
+fn save_log(batch: LogBatch, now: i64) -> LogResult needs { Native, std.sys.Env } {
+    if !database(LIVE) || !exec(c"BEGIN IMMEDIATE") { return .Failed }
+    let result = reserve_log(batch,now)
+    if !(result is .Accepted) {
+        finish(false)
+        return result
+    }
+    if finish(true) { .Accepted } else { .Failed }
+}
