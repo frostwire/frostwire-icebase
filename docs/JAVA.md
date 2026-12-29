@@ -13,7 +13,7 @@
    Use HTTPS elsewhere. With the default server set `ICEBASE_APP=app` if
    your manifest or Spring settings supply another name.
 3. For desktop programs call `com.frostwire.icebase.Icebase.start();` first in `main`.
-   Uncaught failures and Swing freezes now appear on the dashboard.
+   Uncaught failures and Swing and JavaFX freezes now appear on the dashboard.
 
 The jar targets Java 8 and has no runtime dependencies. For Android use [the adapter](ANDROID.md).
 For a web application, follow the server instructions below.
@@ -32,6 +32,21 @@ A missing or invalid URL turns reporting off. So does an invalid explicit
 app id. Without an id the library still tries Spring, the manifest and
 finally `app`. Check standard error for one setup hint if it uses the
 fallback, cannot connect or gets a rejection. It never prints setting values.
+
+## Swing and JavaFX
+
+Start Icebase before building the UI. For JavaFX, put the call at the
+start of your launcher’s `main`, before `Application.launch` or
+`Platform.startup`. Use a desktop app id for both toolkits.
+Icebase finds JavaFX on the class path and calls only `Platform.runLater`.
+It never starts the toolkit. It retries until the UI thread answers, so a
+freeze before that first reply can be missed. The existing daemon samples
+late probes and stops probing when that thread dies. Both toolkits can
+run in one app.
+
+The server accepts the same `strictmode` and `watchdog` reports for both.
+For JavaFX the event is `javafx.application.Platform.runLater` and
+`edt_cpu_ms` measures the JavaFX Application Thread. No server change is needed.
 
 ## Servers
 
@@ -253,7 +268,7 @@ Icebase.configure().app("canvas").version("2.1").build("7")
 | ICEBASE_PREVIEW | preview | false. True prints JSON on standard error without sending or saving. Invalid values select preview. |
 | ICEBASE_TEST | property or environment only | false. Send one test crash at startup. |
 | ICEBASE_TAG | tag | Empty. Optional development prefix for exception and violation classes. |
-| ICEBASE_SWING | swing | auto detects a running AWT dispatch thread. Set true to request a probe, false to disable. Requires a graphical environment. |
+| ICEBASE_SWING | swing | auto detects a running AWT dispatch thread. Set true to request a probe, false to disable both Swing and JavaFX probes. Swing requires a graphical environment. |
 | ICEBASE_STUCK_SECONDS | stuckSeconds | 5, from 1 to 3600 |
 
 Use 1–32 ASCII letters, digits, dots, underscores or hyphens for version

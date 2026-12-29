@@ -24,6 +24,8 @@ final class Reporter {
     private long lastBeat = Long.MIN_VALUE, nextProbe = Long.MIN_VALUE;
     private int beatFailures;
     private SwingWatch swing;
+    private FxWatch fx;
+    private long nextFx = Long.MIN_VALUE;
     private boolean watching;
     private ServerEvents events;
     private JvmWatch jvm;
@@ -196,6 +198,8 @@ final class Reporter {
                 lastBeat = Long.MIN_VALUE;
                 beatFailures = 0;
                 swing = null;
+                fx = null;
+                nextFx = Long.MIN_VALUE;
                 jvm = null;
                 if (resources != null) resources.tick(now(),true,events);
                 events = null;
@@ -341,6 +345,15 @@ final class Reporter {
                 if (json != null && stalls.admit(now, swing.key())) store(json);
             } catch (Throwable ignored) { nextProbe = now + 30000; }
         }
+        if (resources == null && config.mobile == null && now >= nextFx && !config.swing.equals("false")) {
+            try {
+                if (fx == null) fx = new FxWatch(config);
+                String json = fx.check(now,wire);
+                nextFx = now + (fx.edt == null ? 1000 : 250);
+                watching |= fx.edt != null;
+                if (json != null && stalls.admit(now,fx.key())) store(json);
+            } catch (Throwable unavailable) { nextFx = Long.MAX_VALUE; }
+        }
         if (now >= beatDeadline() && enabled && !purge && !closing) {
             lastBeat = now;
             heartbeat();
@@ -348,6 +361,8 @@ final class Reporter {
         }
         if (enabled && !purge && !closing) delivery.send(now);
         // Network delays on our one daemon are not process stalls.
-        if (swing != null) swing.excludeWait(now() - now);
+        long elapsed = now() - now;
+        if (swing != null) swing.excludeWait(elapsed);
+        if (fx != null) fx.excludeWait(elapsed);
     }
 }

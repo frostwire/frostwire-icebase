@@ -276,7 +276,7 @@ public final class Icebase {
     public Icebase server(boolean value) { return set("server", String.valueOf(value)); }
 
     /** Overrides UI detection.
-     * @param value true to request Swing monitoring, false to prevent it
+     * @param value true to request Swing monitoring, false to disable both Swing and JavaFX probes
      * @return this configuration
      */
     public Icebase swing(boolean value) { return set("swing", String.valueOf(value)); }

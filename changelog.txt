@@ -19,6 +19,7 @@ UNRELEASED
   - Icebase 1.2.0 cannot start a new folder made by this version of icebase run. Back up before upgrading
   - Delete expired reports in batches of 200 even when an issue count is too low
   - Apps shows the most recently inserted report for each app
+  - Icebase detects JavaFX freezes even when the toolkit starts later
   - Java can send a test crash with ICEBASE_TEST=true and gives one setup hint for a missing or wrong URL or app id
 
 1.2.0 2026-12-28
