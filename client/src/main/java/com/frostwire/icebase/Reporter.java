@@ -124,7 +124,9 @@ final class Reporter {
     }
 
     void uncaught(Thread thread, Throwable error, Thread.UncaughtExceptionHandler previous) {
-        try { offer(error); } catch (Throwable ignored) {}
+        try {
+            if (!macFxExit(thread,error)) offer(error);
+        } catch (Throwable ignored) {}
         if (previous != null) previous.uncaughtException(thread, error);
         else {
             // What Java prints without a default handler.
@@ -133,6 +135,15 @@ final class Reporter {
                 error.printStackTrace();
             } catch (Throwable ignored) {}
         }
+    }
+
+    // A queued runLater can reach Glass after Platform.exit() detaches the main thread.
+    private static boolean macFxExit(Thread thread, Throwable error) {
+        if (error.getClass() != RuntimeException.class || !"InvokeLaterDispatcher".equals(thread.getName())
+                || !"Main Java thread is detached".equals(error.getMessage())) return false;
+        StackTraceElement[] frames = error.getStackTrace();
+        return frames.length > 0 && "com.sun.glass.ui.mac.MacApplication".equals(frames[0].getClassName())
+            && "_submitForLaterInvocation".equals(frames[0].getMethodName());
     }
 
     void offer(Throwable t) {

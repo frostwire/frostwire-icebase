@@ -1,5 +1,6 @@
 package com.frostwire.icebase;
 
+import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.TimeUnit;
 import javax.tools.ToolProvider;
@@ -7,6 +8,43 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FxWatchTest extends LiveServer {
+    @Test void macExitStillReachesPreviousHandler() throws Exception {
+        Thread dispatcher = new Thread("InvokeLaterDispatcher");
+        String message = "Main Java thread is detached";
+        String mac = "com.sun.glass.ui.mac.MacApplication";
+        String method = "_submitForLaterInvocation";
+        var submit = new StackTraceElement(mac,method,null,-2);
+        var other = new StackTraceElement(mac,"other",null,-2);
+        checkCrash(false,dispatcher,new RuntimeException(message),submit);
+        checkCrash(true,new Thread("app"),new RuntimeException(message),submit);
+        checkCrash(true,dispatcher,new IllegalStateException(message),submit);
+        checkCrash(true,dispatcher,new RuntimeException(message+"!"),submit);
+        checkCrash(true,dispatcher,new RuntimeException(message),other,submit);
+        checkCrash(true,dispatcher,new RuntimeException(message),new StackTraceElement("app.Main",method,null,-2));
+        checkCrash(true,dispatcher,new RuntimeException(message));
+    }
+
+    private void checkCrash(boolean reported, Thread thread, RuntimeException error,
+                            StackTraceElement... frames) throws Exception {
+        error.setStackTrace(frames);
+        Reporter reporter = new Reporter(new Config(options().preview(true)));
+        var forwarded = new java.util.ArrayList<Throwable>();
+        reporter.uncaught(thread,error,(t,e) -> {
+            assertSame(thread,t);
+            forwarded.add(e);
+        });
+        assertEquals(java.util.List.of(error),forwarded);
+        PrintStream old = System.err;
+        var log = new ByteArrayOutputStream();
+        try {
+            System.setErr(new PrintStream(log));
+            reporter.step(false);
+        } finally { System.setErr(old); }
+        String output = log.toString();
+        assertEquals(reported,output.contains("\"report_type\":\"crash\""),output);
+        assertTrue(output.contains("\"crash_reports\":" + (reported ? 1 : 0)),output);
+    }
+
     @Test void blockedStartup() throws Exception { blocked(true,false); }
     @Test void blockedLaterPost() throws Exception { blocked(false,false); }
 

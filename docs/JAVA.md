@@ -108,6 +108,11 @@ late probes and stops probing when that thread dies. Both toolkits can
 run in one app. Both keep watching without the `java.management` module,
 leaving out CPU and garbage collection figures.
 
+On macOS, a queued `runLater` call from the app or Icebase can outlive
+the JavaFX main thread. Icebase passes the dispatcher's “Main Java thread
+is detached” exception to the previous handler without reporting or
+counting it as a crash.
+
 The server accepts the same `strictmode` and `watchdog` reports for both.
 For JavaFX the event is `javafx.application.Platform.runLater` and
 `edt_cpu_ms` measures the JavaFX Application Thread. No server change is needed.

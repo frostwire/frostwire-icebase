@@ -20,6 +20,7 @@ UNRELEASED
   - Delete expired reports in batches of 200 even when an issue count is too low
   - Apps shows the most recently inserted report for each app
   - Icebase detects JavaFX freezes, keeps reporting if JavaFX fails to start and ignores an idle thread after exit
+  - Icebase no longer counts a queued JavaFX call at shutdown as a crash on macOS
   - Swing and JavaFX freeze reports work without java.management. JavaFX apps use the app version from the jar
   - ICEBASE_TEST=true prints a reminder and sends one test per JVM without taking space from real reports
   - Java warns about invalid test settings and gives a setup hint for a missing or wrong URL or app id
