@@ -89,7 +89,11 @@ fn apps_view(csrf: str) -> str needs { Settings, Native } {
         if id!="" { out.push(notice("Skipped dashboard app $id. Check app order and limits in icebase.toml and restart. Its settings are saved.")) }
     }
     for id in products().split(" ") {
-        let row = first_row(query(c"SELECT json_object('last',max(received_at)) FROM reports WHERE platform=?1",[id.clone()]))
+        // Look at recent rows first. For quiet apps the product index covers
+        // the fallback, including the row id, without reading report bodies.
+        let row = first_row(query(c"SELECT json_object('last',received_at) FROM reports WHERE id=coalesce(
+            (SELECT id FROM (SELECT id,platform FROM reports ORDER BY id DESC LIMIT 64) WHERE platform=?1 ORDER BY id DESC LIMIT 1),
+            (SELECT max(id) FROM reports INDEXED BY reports_product_idx WHERE platform=?1))",[id.clone()]))
         let last = field(row,"last").as_str() ?? "Never"
         let state = if paused(id) { " · Paused" } else { "" }
         out.push("<section class=\"panel\"><h3>${html(product_name(id))}$state</h3>

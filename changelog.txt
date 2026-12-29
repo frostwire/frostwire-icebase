@@ -11,6 +11,7 @@ UNRELEASED
   - Sign in only at /admin or /admin.php. Settings has a separate rate limit for credential changes
   - File apps take priority at startup. Settings lists skipped dashboard apps. Doctor checks the active app list
   - Icebase 1.2.0 cannot start a new folder made by this version of icebase run. Back up before upgrading
+  - Delete expired reports in batches of 200. Apps shows the most recently inserted report for each app
 
 1.2.0 2026-12-28
 

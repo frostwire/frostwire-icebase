@@ -105,6 +105,33 @@ def exercise(folder, log, server, port, password, token, issues):
         assert c.sql("SELECT occurrence_count,viewed_count,first_seen_at=received_at "
                      "FROM issues JOIN reports ON fingerprint=issue_fingerprint WHERE platform='paper'") == [(1, 0, 1)]
         change(c, "retention_days", retention_days=0)
+        # A clock correction makes the last insert older than the previous one.
+        c.sql("UPDATE reports SET received_at='2099-01-01T00:00:00Z' WHERE platform='paper'")
+        c.post(report)
+        last = c.sql("SELECT received_at FROM reports WHERE platform='paper' ORDER BY id DESC LIMIT 1")[0][0]
+        assert f"Last report · {last}" in visit(c)
+        c.sql("UPDATE reports SET received_at='2000-01-01T00:00:00Z' WHERE platform='paper'")
+        c.sql("""WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000)
+                 INSERT INTO reports(issue_fingerprint,received_at,report_type,platform,app_version,app_build,payload_json)
+                 SELECT issue_fingerprint,received_at,report_type,platform,app_version,app_build,payload_json
+                 FROM (SELECT * FROM reports WHERE platform='paper' LIMIT 1), n""")
+        c.sql("UPDATE issues SET occurrence_count=1002, viewed_count=900 WHERE fingerprint IN "
+              "(SELECT issue_fingerprint FROM reports WHERE platform='paper')")
+        change(c, "retention_days", retention_days=1, confirm=1)
+        visit(c)
+        remaining = c.sql("SELECT count(*) FROM reports WHERE platform='paper'")[0][0]
+        assert remaining == 802, remaining
+        assert c.sql("SELECT occurrence_count,viewed_count FROM issues WHERE fingerprint IN "
+                     "(SELECT issue_fingerprint FROM reports WHERE platform='paper')") == [(remaining, remaining-102)]
+        for _ in range(5):
+            visit(c)
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(0,)]
+        # Finishing the backlog arms the hourly timer.
+        c.post(report)
+        c.sql("UPDATE reports SET received_at='2000-01-01T00:00:00Z' WHERE platform='paper'")
+        visit(c)
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(1,)]
+        change(c, "retention_days", retention_days=0)
         change(c, "edit", **app, cookie="shared")
         for i in range(15):
             change(c, "add", id=f"a{i}")

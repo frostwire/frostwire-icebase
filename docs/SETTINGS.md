@@ -31,8 +31,9 @@ if you want to keep using it alongside other apps.
 **Settings → Server** lets you name the site and choose how long to keep
 reports. Zero keeps everything and is the default. Review the count before
 applying a limit. Icebase deletes older reports on the
-next request and checks again after an hour. This includes removed apps. Empty issues
-disappear. Release metrics are separate. Back up before enabling deletion.
+next request, up to 200 per request. This includes removed apps. Once caught
+up or if deletion fails, Icebase waits an hour before checking again. Empty
+issues disappear. Release metrics are separate. Back up before enabling deletion.
 
 New `icebase run` folders let you change your password here with the current
 one. This ends other sign-ins. Making an MCP token revokes the previous one.

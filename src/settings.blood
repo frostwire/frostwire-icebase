@@ -4,9 +4,11 @@ service Settings {
     fn get(id: str, key: str, fallback: str) -> str
     fn publish(next: std.Map<str,str>)
     fn due(now: i64) -> bool
+    fn continue_pruning()
 }
 
 layer Settings.File(values: std.Map<str,str>): Settings {
+    fn continue_pruning() {}
     fn due(_now: i64) -> bool { false }
     fn publish(_next: std.Map<str,str>) {}
     fn get(id: str, key: str, fallback: str) -> str {
@@ -56,6 +58,9 @@ fn edt_wording(id: str) -> bool needs { Settings } {
 }
 
 layer Settings.Live(state: std.sync.Mutex<std.Map<str,str>>): Settings {
+    fn continue_pruning() {
+        state.with { mut values => values.insert("/next","0") }
+    }
     fn due(now: i64) -> bool {
         state.with { mut values =>
             let next = std.num.parse_i64(values.get_cloned("/next") ?? "0") ?? 0i64
