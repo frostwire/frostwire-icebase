@@ -72,12 +72,12 @@ fn amend_settings(v: Visit, s: Session) -> http.Response needs { Settings, Nativ
         if action=="password" {
             let plain = string(form,"new_password")
             if plain.len()<12 || plain.len()>72 || plain.contains("\u{0}") { return reject_setting("Use 12 to 72 bytes for the new password.") }
-            if !permit_login() || !password_matches(string(form,"current_password"),admin_verifier()) {
+            if !permit_check("settings") || !password_matches(string(form,"current_password"),admin_verifier()) {
                 return reject_setting("Check the current password or try again later.")
             }
             value = password_hash(plain)
         } else if action=="token" {
-            if !permit_login() { return http.Response.empty(429) }
+            if !permit_check("settings") { return http.Response.empty(429) }
             token = std.text.to_hex(std.sys.Random.bytes(32) ?? return unavailable())
             value = hash_hex(token,b"")
         } else {

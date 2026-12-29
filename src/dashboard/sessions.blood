@@ -58,10 +58,10 @@ fn current(v: Visit) -> Session needs { Native, std.sys.Random } {
 
 // One account, no client identifiers. Allow a short burst, then at most
 // five checks per four seconds across all sessions, without blocking HTTP.
-fn permit_login() -> bool needs { Native, std.sys.Clock } {
+fn permit_check(scope: str) -> bool needs { Native, std.sys.Clock } {
     let ms = (std.sys.Clock.now()/1000000).to_i64()
     run(c"DELETE FROM attempts WHERE at<=?1",["${ms-4000}"]) >= 0
-        && run(c"INSERT INTO attempts SELECT ?1 WHERE (SELECT count(*) FROM attempts)<5",["$ms"]) == 1
+        && run(c"INSERT INTO attempts SELECT ?1,?2 WHERE (SELECT count(*) FROM attempts WHERE scope=?2)<5",["$ms",scope.clone()]) == 1
 }
 
 fn authenticate(v: Visit) -> http.Response needs { Settings, Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
@@ -69,6 +69,7 @@ fn authenticate(v: Visit) -> http.Response needs { Settings, Native, std.sys.Env
     let s = current(v)
     if s.id == "" { return unavailable() }
     let action = string(v.form,"action")
+    if v.post && action=="login" && v.path!="/admin" && v.path!="/admin.php" { return http.Response.empty(405) }
     let valid = v.post && !s.fresh && same(s.csrf,string(v.form,"csrf_token"))
     let extra = ""
     let bounce = false
@@ -83,7 +84,7 @@ fn authenticate(v: Visit) -> http.Response needs { Settings, Native, std.sys.Env
         if remembered(token,v.now,verifier) {
             s = rotate(s.id,v.now,true)
         } else if v.post && action == "login" {
-            if valid && permit_login() && string(v.form,"username") == "admin"
+            if valid && permit_check("login") && string(v.form,"username") == "admin"
                 && password_matches(string(v.form,"password"),verifier) {
                 s = rotate(s.id,v.now,true)
                 if string(v.form,"remember") == "1" {

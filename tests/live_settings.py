@@ -29,6 +29,8 @@ def exercise(folder, log, server, port, password, token, issues):
         c = client()
         visit(c, action="add", status=303, **app)
         assert c.headers["Location"] == "/admin"
+        c.page()
+        visit(c, status=405, action="login", username="admin", password=password, csrf_token=c.csrf)
         c.login()
         assert 'href="/settings"' in visit(c, "/admin")
         visit(c, action="add", status=403, **app)
@@ -67,6 +69,10 @@ def exercise(folder, log, server, port, password, token, issues):
         change(c, "password", 400, current_password="incorrect", new_password=new)
         other = client()
         other.login("1")
+        anonymous = client()
+        anonymous.page()
+        for _ in range(5):
+            anonymous.page(form=dict(action="login", username="invalid", csrf_token=anonymous.csrf), status=401)
         change(c, "password", current_password=password, new_password=new)
         visit(other, status=303)
         assert "Recent changes" in visit(c)

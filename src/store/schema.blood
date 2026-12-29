@@ -90,7 +90,7 @@ fn upgrade_reports() -> bool needs { Native } {
 fn live_schema() -> bool needs { Native } {
     exec(c"PRAGMA max_page_count=8192")
     && exec(c"CREATE TABLE sessions(locator TEXT PRIMARY KEY, id TEXT, signed INTEGER, expiry INTEGER) WITHOUT ROWID")
-    && exec(c"CREATE TABLE attempts(at INTEGER)")
+    && exec(c"CREATE TABLE attempts(at INTEGER, scope TEXT)")
     && exec(c"CREATE TABLE active(product TEXT, hash TEXT, seen INTEGER, PRIMARY KEY(product,hash)) WITHOUT ROWID")
     && exec(c"CREATE INDEX by_time ON active(seen)")
     && exec(c"CREATE TABLE recent(state TEXT PRIMARY KEY, expiry INTEGER) WITHOUT ROWID")

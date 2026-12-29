@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 import zlib
-from contextlib import closing, nullcontext
+from contextlib import closing
 from http.cookies import SimpleCookie
 from urllib.parse import urlencode
 
@@ -55,8 +55,8 @@ class Client:
         self.at(0)
         self.reports = data / 'icebase.sqlite3'
         self.metrics = data / 'release-metrics.sqlite3'
+        self.connection = http.client.HTTPConnection(HOST, port, timeout=8)
         self.cookies = {}
-        self.connection = None
         self.requests = self.saved = 0
         self.forbidden = {HOST, AGENT, UNKNOWN, 'report_nonce', 'session_id', password, token}
 
@@ -90,14 +90,17 @@ class Client:
             fields['Content-Type'] = media
         if body is not None and not isinstance(body, bytes):
             body = wire(body)
-        connection = nullcontext(self.connection) if self.connection else closing(http.client.HTTPConnection(HOST, self.port, timeout=8))
-        with connection as conn:
+        conn = self.connection
+        try:
             if chunked:
                 body = iter([body])
             conn.request(method, path, body, fields, encode_chunked=chunked)
             response = conn.getresponse()
             self.headers = response.headers
             data = response.read()
+        except (OSError, http.client.HTTPException):
+            conn.close()
+            raise
         equal(response.status, status, f'{method} {path} request {self.requests} {data[:100]!r}')
         if path.split('?')[0] in ('/', '/presence.php', '/mcp.php'):
             equal(response.getheader('Cache-Control'), 'no-store')

@@ -8,6 +8,7 @@ UNRELEASED
   - Android exits show the reason, importance and native crash frames even for libraries inside an APK or a complete thread before the trace size limit. Older servers still get a crash report.
   - Add, edit, pause and remove apps in the dashboard without a restart. Settings also lets you name the site,
     review report deletion before setting a limit and change credentials managed by Icebase
+  - Sign in only at /admin or /admin.php. Settings has a separate rate limit for credential changes
 
 1.2.0 2026-12-28
 

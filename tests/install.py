@@ -232,6 +232,7 @@ def live(password, token):
     finally:
         server.terminate()
         server.wait(timeout=5)
+    c.connection.close()
     for name in (db.name,"release-metrics.sqlite3"):
         (root/name).replace(data/name)
         (data/name).chmod(0o600)

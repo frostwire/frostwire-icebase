@@ -13,3 +13,7 @@ test "retention is opt in and bounded" {
     assert setting_error("retention_days","-1")!=""
     assert setting_error("retention_days","99999999999999999999")!=""
 }
+
+test "setup limits settings posts at the proxy" {
+    assert proxy("example.org","9000").contains("POST:/settings")
+}
