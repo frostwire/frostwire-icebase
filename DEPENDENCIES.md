@@ -14,6 +14,12 @@ Use Blood **0.0.25**. The Makefile verifies the compiler version and uses
 On Linux and macOS, `icebase map upload` uses the system curl already
 used by the installer (curl 7.55 or later for headers from stdin).
 
+The Linux watcher needs curl 7.55 or later with HTTPS and a system trust
+store. It reads the bearer header from a pipe. Journal inputs also need
+systemd journalctl with JSON output, `--output-fields` and cursor support.
+Use a trusted PATH for both helpers. Membership
+in systemd-journal grants access to the entire journal.
+
 The Android jar compiles against SDK platform 36 (Android SDK license).
 It depends only on the Java core. Tests use JUnit Jupiter 5.14.4 (EPL 2.0).
 The optional sample uses Android Gradle Plugin 9.5.3 (Apache 2.0),

@@ -1,0 +1,272 @@
+namespace icebase
+
+fn watch_parent(path: str) -> str {
+    let parent = std.path.parent(path) ?? ""
+    if parent=="" { "." } else { parent }
+}
+
+// Walk from the trusted root or working directory. Never resolve links.
+fn protected_parent(path: str) -> bool needs { std.sys.Fs } {
+    if path=="" || path.ends_with("/") || path.len()>4095 { return false }
+    let dir = if path.starts_with("/") { "/" } else { "." }
+    let parts = path.split("/")
+    for i in 0u64..parts.len() {
+        let part = parts[i]
+        if part==".." { return false }
+        if part=="" || part=="." { continue }
+        let info = std.sys.Fs.stat(dir) ?? return false
+        if info.kind!=.Dir || (info.mode & 18)!=0 { return false }
+        dir=std.path.join(dir,part)
+    }
+    true
+}
+
+fn regular_log(path: str, private: bool) -> Option<std.os.Fd> needs { std.sys.Fs } {
+    if !protected_parent(path) { return .None }
+    let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow) ?? return .None
+    if (try std.sys.Fs.stat_fd(fd)) is .Ok(info) {
+        if info.kind==.File && (!private || ((info.mode & 63)==0 && info.nlink==1)) { return .Some(move fd) }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    .None
+}
+
+fn watch_text(path: str, limit: u64, private: bool) -> Option<str> needs { std.sys.Fs } {
+    let .Some(fd) = regular_log(path,private) else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let bytes = std.bytes.Bytes.new()
+    if (std.sys.Fs.read_at(fd,0,limit+1,mut bytes) ?? return .None)>limit { return .None }
+    .Some(bytes.to_str() ?? return .None)
+}
+
+fn private_create(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path),.CreateNew,384) ?? return false
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd,std.bytes.of_str(text)) ?? return false
+    std.sys.Fs.sync(fd,.Stable) ?? return false
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(watch_parent(path))) ?? return false
+    true
+}
+
+fn watch_key(config: WatchSettings) -> str needs { std.sys.Fs } {
+    checked_digest((watch_text(config.key_file,65,true) ?? "").trim())
+}
+
+fn log_resume(saved: LogPosition, seen: LogIdentity) -> LogDecision {
+    if saved.identity.inode==0 { return LogDecision { offset: seen.size } }
+    if saved.identity.device!=seen.device || saved.identity.inode!=seen.inode { return LogDecision { rotated: true } }
+    LogDecision { offset: if saved.offset>seen.size { 0 } else { saved.offset } }
+}
+
+struct WatchReader {
+    fd: Option<std.os.Fd> = .None, child: Option<std.sys.IoChild> = .None,
+    end: u64 = 0, at: u64 = 0, complete: u64 = 0, cursor: str = "", idle: u64 = 0,
+    bytes: std.bytes.Bytes, oversize: bool = false, frame: LogFrame = LogFrame {},
+    preview: Vec<str>, check: bool, available: bool = false, retry: u64 = 0
+}
+
+fn watch_close(mut r: WatchReader) needs { std.sys.Host } {
+    if std.mem.replace(mut r.fd,.None) is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    if std.mem.replace(mut r.child,.None) is .Some(child) { std.sys.IoChild.abort(move child) }
+    r.frame=LogFrame {}
+    r.bytes.clear()
+    r.oversize=false
+    r.cursor=""
+    r.at=0
+    r.complete=0
+}
+
+@derive(Copy)
+struct WatchParser { parse: fn(WatchInput,LogFrame,[u8],bool,bool) -> WatchResult }
+
+struct WatchTick {
+    parser: WatchParser,
+    state: WatchState, index: std.Map<str,u64>, dirty: bool = false, busy: bool = false
+}
+
+struct WatchResult { step: LogStep, cursor: str = "", ignored: bool = false }
+
+fn watch_emit(mut t: WatchTick, mut r: WatchReader, i: u64, result: WatchResult) needs { Native, std.sys.Random } {
+    let step = result.step
+    if step.lost>0 { watch_loss(mut t.state.positions[i],step.lost) }
+    let .Some(event) = step.event else { return }
+    let batch = watch_batch(t.state.platform,t.state.positions[i].origin,event)
+    if r.check {
+        batch.batch_id="00000000000000000000000000000000"
+        let body = log_encode(batch)
+        if log_decode(std.bytes.of_str(body)) is .None { return }
+        if r.preview.len()==20 { r.preview.drop_front(1) }
+        r.preview.push(if result.ignored { "ignored $body" } else { body })
+    } else if !result.ignored {
+        let left = enqueue(mut t.state,mut t.index,move batch,1,false)
+        watch_loss(mut t.state.positions[i],left)
+    }
+}
+
+// The committed boundary lags the read head by the unfinished frame and partial line.
+fn watch_line(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, idle: bool) needs { Native, std.sys.Random, std.sys.Clock } {
+    let parse = t.parser.parse
+    let end = if idle || r.oversize { 0u64 } else { r.bytes.len() }
+    let result = parse(input,r.frame,r.bytes.view_of()[0..end],!idle && r.oversize,idle).clone()
+    watch_emit(mut t,mut r,i,result)
+    r.frame=move result.step.frame
+    if r.frame.kind!="" && r.frame.lines==1 {
+        t.state.positions[i].offset=r.complete
+        t.state.positions[i].cursor=r.cursor.clone()
+    }
+    if !idle {
+        r.complete=r.at
+        if input.file=="" && watch_cursor(result.cursor) { r.cursor=move result.cursor }
+        r.idle=std.sys.Clock.now()
+        r.bytes.clear()
+        r.oversize=false
+    }
+    if r.frame.kind=="" {
+        t.state.positions[i].offset=r.complete
+        t.state.positions[i].cursor=r.cursor.clone()
+    }
+    t.dirty=true
+}
+
+fn watch_chunk(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, data: [u8]) needs { Native, std.sys.Random, std.sys.Clock } {
+    let start = 0u64
+    while start<data.len() {
+        let end = std.bytes.find_byte(data,start,data.len(),10)
+        if r.bytes.len()+(end-start)>LOG_LINE_BYTES { r.oversize=true }
+        if !r.oversize { r.bytes.push_bytes(data[start..end]) }
+        r.at+=end-start
+        if end==data.len() { break }
+        r.at+=1
+        watch_line(mut t,mut r,i,input,false)
+        start=end+1
+    }
+}
+
+fn watch_idle(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, flush: bool) needs { Native, std.sys.Random, std.sys.Clock } {
+    if r.frame.kind!="" && (flush || std.sys.Clock.now()-r.idle>=2000000000) { watch_line(mut t,mut r,i,input,true) }
+}
+
+fn file_id(info: std.sys.Stat) -> LogIdentity {
+    LogIdentity { device: info.dev, inode: info.inode, size: info.len }
+}
+
+fn rotated_file(path: str, saved: LogPosition) -> Option<std.os.Fd> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = watch_parent(path)
+    let entries = std.sys.Fs.list(dir)?
+    for entry in entries {
+        if entry.kind!=.File || entry.name.ends_with(".gz") { continue }
+        let name = std.path.join(dir,entry.name)
+        let info = std.sys.Fs.stat(name) ?? continue
+        if log_resume(saved,file_id(info)).rotated { continue }
+        let .Some(fd) = regular_log(name,false) else { fail std.sys.io(.Denied,name) }
+        if (try std.sys.Fs.stat_fd(fd)) is .Ok(opened) {
+            if !log_resume(saved,file_id(opened)).rotated { return .Some(move fd) }
+        }
+        std.sys.Fs.close_quiet(move fd)
+        fail std.sys.io(.Denied,name)
+    }
+    .None
+}
+
+fn follow_fd(mut r: WatchReader, move fd: std.os.Fd, offset: u64) needs { std.sys.Fs } {
+    if std.mem.replace(mut r.fd,.Some(move fd)) is .Some(prev) { std.sys.Fs.close_quiet(move prev) }
+    r.at=offset
+    r.complete=offset
+}
+
+fn watch_open(mut p: WatchPosition, mut r: WatchReader, path: str) -> bool needs { std.sys.Host } {
+    let .Some(fd) = regular_log(path,false) else { return false }
+    let saved = LogPosition { identity: LogIdentity { device: p.device, inode: p.inode }, offset: p.offset }
+    let info = std.sys.Fs.stat_fd(fd) ?? { std.sys.Fs.close_quiet(move fd); return false }
+    let decision = log_resume(saved,file_id(info))
+    if decision.rotated {
+        let match_fd = rotated_file(path,saved) ?? { std.sys.Fs.close_quiet(move fd); return false }
+        if move match_fd is .Some(old) {
+            std.sys.Fs.close_quiet(move fd)
+            let offset = if r.check { 0u64 } else { p.offset }
+            follow_fd(mut r,move old,offset)
+            return true
+        }
+        p.gaps=watch_total(p.gaps,1)
+    }
+    p.device=info.dev
+    p.inode=info.inode
+    p.offset=if r.check { 0 } else { decision.offset }
+    follow_fd(mut r,move fd,p.offset)
+    true
+}
+
+fn file_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) -> bool needs { std.sys.Host, Native } {
+    if r.fd is .None {
+        if !watch_open(mut t.state.positions[i],mut r,input.file) { return false }
+        t.dirty=true
+    }
+    let data = std.bytes.Bytes.new()
+    let .Some(fd) = r.fd else { return false }
+    let info = std.sys.Fs.stat_fd(fd) ?? return false
+    // A preview is finite even while a writer is appending.
+    if r.check && r.at==0 { r.end=info.len }
+    if info.len<r.at {
+        watch_idle(mut t,mut r,i,input,true)
+        r.at=0
+        r.complete=0
+        r.bytes.clear()
+        r.oversize=false
+        t.state.positions[i].offset=0
+        t.dirty=true
+    }
+    let limit = if r.check { std.num.min(r.end-r.at,262144u64) } else { 262144u64 }
+    let n = std.sys.Fs.read_at(fd,r.at,limit,mut data) ?? return false
+    if n>0 {
+        watch_chunk(mut t,mut r,i,input,data.view_of())
+        t.busy=true
+        return true
+    }
+    watch_idle(mut t,mut r,i,input,r.check)
+    if !protected_parent(input.file) { return false }
+    let current = std.sys.Fs.stat(input.file) ?? return false
+    if current.kind!=.File { return false }
+    if current.dev!=info.dev || current.inode!=info.inode {
+        let .Some(next) = regular_log(input.file,false) else { return false }
+        let opened = std.sys.Fs.stat_fd(next) ?? { std.sys.Fs.close_quiet(move next); return false }
+        watch_idle(mut t,mut r,i,input,true)
+        watch_close(mut r)
+        follow_fd(mut r,move next,0)
+        t.state.positions[i].device=opened.dev
+        t.state.positions[i].inode=opened.inode
+        t.state.positions[i].offset=0
+        t.dirty=true
+        t.busy=true
+    }
+    true
+}
+
+// Separate test entry point. No command or setting selects this parser.
+priv fn watch_sample(input: WatchInput, frame: LogFrame, raw: [u8], oversize: bool, idle: bool) -> WatchResult {
+    if idle { return WatchResult { step: LogStep {} } }
+    if oversize { return WatchResult { step: LogStep { lost: 1 } } }
+    if input.source=="journal" {
+        let cursor = std.json.Cursor.new(raw).field("__CURSOR") ?? return WatchResult { step: LogStep {} }
+        return WatchResult { step: LogStep { event: .Some(LogEvent { source: "journal", template: "job failed" }) }, cursor: cursor.as_str() ?? "" }
+    }
+    let text = raw.to_str() ?? ""
+    if text.starts_with("Traceback ") || (frame.kind=="held" && text=="  detail") {
+        let held = LogFrame { kind: "held", lines: frame.lines+1 }
+        return WatchResult { step: LogStep { frame: move held } }
+    }
+    if frame.kind=="held" {
+        if frame.lines>=LOG_ENTRY_LINES { return WatchResult { step: LogStep { lost: 1 } } }
+        return WatchResult { step: LogStep { event: .Some(LogEvent { source: "text", template: "final" }) } }
+    }
+    if !text.starts_with("ERROR ") { return WatchResult { step: LogStep {} } }
+    let event = LogEvent { source: input.source.clone(), template: log_scrub(text[6..text.len()]) }
+    let ignored = input.ignore.contains(event.template)
+    if !input.words { event.template="" }
+    WatchResult { step: LogStep { event: .Some(move event) }, ignored: ignored }
+}
+
+fn watch_fixture.main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, Native } {
+        watch_with(std.os.args(),.Some(WatchParser { parse: watch_sample }))?
+    }
+}

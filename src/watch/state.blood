@@ -1,0 +1,139 @@
+namespace icebase
+
+const WATCH_LIMIT: u64 = 4194304
+const WATCH_NOTICE: str = "Watcher left out {number} errors"
+
+@derive(std.Json)
+struct WatchPosition {
+    origin: str, source: str, device: u64 = 0, inode: u64 = 0, offset: u64 = 0, cursor: str = ""
+    gaps: i64 = 0, lost: i64 = 0, pending: i64 = 0
+}
+
+@derive(std.Json)
+struct WatchState {
+    platform: str, positions: Vec<WatchPosition>, queue: Vec<LogBatch>, flight: bool = false
+    minute: i64 = 0, groups: Vec<str>, last: i64 = 0
+}
+
+fn empty_watch(platform: str) -> WatchState {
+    WatchState { platform: platform.clone(), positions: [], queue: [], groups: [] }
+}
+
+fn watch_cursor(value: str) -> bool {
+    fits(value,2048,"$WORD;=:+.-")
+}
+
+fn watch_load(config: WatchSettings) -> Option<WatchState> needs { std.sys.Fs } {
+    let s = empty_watch(config.platform)
+    if std.sys.Fs.exists(WATCH_STATE) ?? return .None {
+        let text = watch_text(WATCH_STATE,WATCH_LIMIT,true) ?? return .None
+        s=std.json.decode<WatchState>(text) ?? return .None
+        if s.platform!=config.platform || s.positions.len()>64 || s.queue.len()>1000 || s.groups.len()>200
+            || (s.flight && s.queue.is_empty()) || std.json.encode(s)!=text { return .None }
+        for group in s.groups { if checked_digest(group)=="" { return .None } }
+        for b in s.queue {
+            if b.platform!=s.platform || log_decode(std.bytes.of_str(log_encode(b))) is .None { return .None }
+        }
+        let seen = std.Set.new<str>()
+        for p in s.positions {
+            if !seen.insert(p.origin.clone()) || !fits(p.origin,40,"$WORD-") || !one(p.source,LOG_SOURCES)
+                || (p.cursor!="" && !watch_cursor(p.cursor)) || p.pending<0 || p.lost<p.pending || p.gaps<0 { return .None }
+        }
+    }
+    for input in config.inputs {
+        let found = false
+        for p in s.positions {
+            if p.origin==input.origin {
+                if p.source!=input.source { return .None }
+                found=true
+            }
+        }
+        if !found { s.positions.push(WatchPosition { origin: input.origin.clone(), source: input.source.clone() }) }
+    }
+    if s.positions.len()>64 { return .None }
+    .Some(move s)
+}
+
+// Keep the candidate intact and stop both reading and sending until durable.
+fn checkpoint(s: WatchState) needs { std.sys.Host } {
+    let data = std.bytes.of_str(std.json.encode(s))
+    loop {
+        if data.len()<=WATCH_LIMIT && safe_snapshot() && (try std.sys.Fs.write(WATCH_STATE,data)).is_ok() { return }
+        say("Watcher checkpoint failed. Retrying.")
+        std.sys.Clock.sleep(std.time.Duration { ns: 1000000000 })
+    }
+}
+
+fn safe_snapshot() -> bool needs { std.sys.Fs } {
+    if !protected_parent(WATCH_STATE) { return false }
+    if !(std.sys.Fs.exists(WATCH_STATE) ?? return false) { return true }
+    let .Some(fd) = regular_log(WATCH_STATE,true) else { return false }
+    std.sys.Fs.close_quiet(move fd)
+    true
+}
+
+fn log_add(current: i64, delta: i64) -> LogCount {
+    let kept = std.num.min(LOG_MAX_COUNT-current,delta)
+    LogCount { kept: kept, lost: delta-kept }
+}
+
+fn watch_total(total: i64, extra: i64) -> i64 {
+    total+std.num.min(std.i64.MAX-total,extra)
+}
+
+fn watch_loss(mut p: WatchPosition, n: i64) {
+    p.lost=watch_total(p.lost,n)
+    p.pending=watch_total(p.pending,n)
+}
+
+fn watch_batch(platform: str, origin: str, event: LogEvent) -> LogBatch {
+    LogBatch { platform: platform.clone(), origin: origin.clone(), source: event.source.clone(),
+        level: event.level.clone(), template: event.template.clone(), location: event.location.clone() }
+}
+
+// Index only mutable batches. Queue head is frozen from the first attempt until acknowledgement.
+fn waiting(s: WatchState) -> std.Map<str,u64> needs { Native } {
+    let index = std.Map.new<str,u64>()
+    for i in 0u64..s.queue.len() {
+        if (i!=0 || !s.flight) && s.queue[i].count<LOG_MAX_COUNT { index.insert(log_group(s.queue[i]),i) }
+    }
+    index
+}
+
+fn enqueue(mut s: WatchState, mut index: std.Map<str,u64>, move batch: LogBatch, amount: i64, notice: bool) -> i64 needs { Native, std.sys.Random } {
+    let group = log_group(batch)
+    let left = amount
+    if index.lookup(group) is .Some(i) {
+        let n = log_add(s.queue[i].count,left)
+        s.queue[i].count+=n.kept
+        left=n.lost
+    }
+    if left==0 { return 0 }
+    if !notice && !s.groups.contains(group) {
+        if s.groups.len()>=200 { return left }
+        s.groups.push(group.clone())
+    }
+    while left>0 && s.queue.len()<1000 {
+        let n = log_add(0,left)
+        batch.count=n.kept
+        batch.batch_id=std.text.to_hex(std.sys.Random.bytes(16) ?? return left)
+        if log_decode(std.bytes.of_str(log_encode(batch))) is .None { return left }
+        index.insert(group.clone(),s.queue.len())
+        s.queue.push(batch.clone())
+        left=n.lost
+    }
+    left
+}
+
+fn notices(mut s: WatchState, mut index: std.Map<str,u64>) -> bool needs { Native, std.sys.Random } {
+    let changed = false
+    for i in 0u64..s.positions.len() {
+        let amount = s.positions[i].pending
+        if amount==0 { continue }
+        let event = LogEvent { source: s.positions[i].source.clone(), template: WATCH_NOTICE }
+        let batch = watch_batch(s.platform,s.positions[i].origin,event)
+        let left = enqueue(mut s,mut index,move batch,amount,true)
+        if left!=amount { changed=true; s.positions[i].pending=left }
+    }
+    changed
+}

@@ -1,0 +1,196 @@
+namespace icebase
+
+const WATCH_CONFIG: str = "icewatch.toml"
+const WATCH_DIR: str = ".icewatch"
+const WATCH_STATE: str = ".icewatch/state"
+const WATCH_SAMPLE: str = r#"platform = "news"
+url = "https://errors.example.org/"
+key_file = "/etc/icewatch/key"
+
+input = [
+  { origin = "web", source = "php", file = "example.log", warnings = "yes" },
+]
+"#
+
+struct WatchInput {
+    origin: str, source: str, file: str, unit: str
+    warnings: bool, words: bool, ignore: Vec<str>
+}
+struct WatchSettings { platform: str, url: str, key_file: str, inputs: Vec<WatchInput> }
+
+// A small TOML subset: quoted values, inline tables and string lists.
+fn watch_tokens(text: str) -> Option<Vec<str>> {
+    let tokens = Vec.new<str>()
+    let i = 0u64
+    while i<text.len() {
+        let start = i
+        let b = text.byte(i)
+        i+=1
+        if b==32 || b==9 || b==10 || b==13 { continue }
+        if b==35 {
+            while i<text.len() && text.byte(i)!=10 { i+=1 }
+            continue
+        }
+        if b==34 {
+            while i<text.len() && text.byte(i)!=34 {
+                if text.byte(i)<32 { return .None }
+                if text.byte(i)==92 { i+=1 }
+                i+=1
+            }
+            if i>=text.len() { return .None }
+            i+=1
+        } else if b>=97 && b<=122 {
+            while i<text.len() && ((text.byte(i)>=97 && text.byte(i)<=122) || text.byte(i)==95) { i+=1 }
+        } else if std.bytes.find_byte_opt(b"[]=,{}",b) is .None { return .None }
+        tokens.push(text[start..i].clone())
+    }
+    .Some(move tokens)
+}
+
+fn watch_input(values: std.Map<str,str>, move ignore: Vec<str>) -> Option<WatchInput> {
+    let origin = values.get("origin") ?? return .None
+    let source = values.get("source") ?? return .None
+    let file = values.get("file") ?? ""
+    let unit = values.get("unit") ?? ""
+    let system = values.get("system") ?? ""
+    let warnings = values.get("warnings") ?? "no"
+    let words = values.get("words") ?? "yes"
+    if !fits(origin,40,"$WORD-") || !one(source,LOG_SOURCES) || !one(warnings,"yes no") || !one(words,"yes no") { return .None }
+    if file!="" {
+        if source=="journal" || unit!="" || system!="" || file.ends_with(".gz") { return .None }
+    } else if system!="" {
+        if system!="yes" || unit!="" || source!="journal" { return .None }
+    } else if !one(source,"journal rust") || !fits(unit,255,"$WORD.@-") || unit.starts_with("-") { return .None }
+    if source=="nginx" && !values.contains("ignore") { ignore.push("access forbidden by rule") }
+    .Some(WatchInput { origin: move origin, source: move source, file: move file, unit: move unit,
+        warnings: warnings=="yes", words: words=="yes", ignore: move ignore })
+}
+
+fn watch_settings(text: str) -> Option<WatchSettings> {
+    let t = watch_tokens(text) ?? return .None
+    let settings = std.Map.new<str,str>()
+    let inputs = Vec.new<WatchInput>()
+    let names = std.Set.new<str>()
+    let i = 0u64
+    while i<t.len() {
+        let key = t.get(i) ?? return .None
+        if (t.get(i+1) ?? "")!="=" { return .None }
+        i+=2
+        if key!="input" {
+            if !one(key,"platform url key_file") || settings.contains(key) { return .None }
+            let value = setting_text(t.get(i) ?? "")
+            if value=="" { return .None }
+            settings.insert(move key,move value)
+            i+=1
+            continue
+        }
+        if !inputs.is_empty() || (t.get(i) ?? "")!="[" { return .None }
+        i+=1
+        while (t.get(i) ?? "")!="]" {
+            if inputs.len()>=64 || (t.get(i) ?? "")!="{" { return .None }
+            i+=1
+            let values = std.Map.new<str,str>()
+            let ignore = Vec.new<str>()
+            while (t.get(i) ?? "")!="}" {
+                let name = t.get(i) ?? return .None
+                if !one(name,"origin source file unit system warnings words ignore") || values.contains(name)
+                    || (t.get(i+1) ?? "")!="=" { return .None }
+                i+=2
+                if name=="ignore" {
+                    if (t.get(i) ?? "")!="[" { return .None }
+                    i+=1
+                    while (t.get(i) ?? "")!="]" {
+                        let word = setting_text(t.get(i) ?? "")
+                        if word=="" || word.len()>200 || ignore.len()>=64 { return .None }
+                        ignore.push(move word)
+                        i+=1
+                        if (t.get(i) ?? "")!="," { break }
+                        i+=1
+                    }
+                    if (t.get(i) ?? "")!="]" { return .None }
+                    values.insert("ignore","")
+                } else {
+                    let value = setting_text(t.get(i) ?? "")
+                    if value=="" { return .None }
+                    values.insert(move name,move value)
+                }
+                i+=1
+                if (t.get(i) ?? "")!="," { break }
+                i+=1
+            }
+            if (t.get(i) ?? "")!="}" { return .None }
+            let input = watch_input(values,move ignore) ?? return .None
+            if !names.insert(input.origin.clone()) { return .None }
+            inputs.push(move input)
+            i+=1
+            if (t.get(i) ?? "")!="," { break }
+            i+=1
+        }
+        if inputs.is_empty() || (t.get(i) ?? "")!="]" { return .None }
+        i+=1
+    }
+    let platform = settings.get("platform") ?? return .None
+    let url = settings.get("url") ?? return .None
+    let host = url.strip_prefix("https://") ?? return .None
+    if inputs.is_empty() || setting_error("id",platform)!="" || !fits(host,512,"$WORD.-:/[]")
+        || host.starts_with("/") || host.starts_with(":") { return .None }
+    .Some(WatchSettings { platform: move platform, url: move url, key_file: settings.get("key_file") ?? return .None, inputs: move inputs })
+}
+
+fn logs_add(id: str, dest: str, path: str) -> bool needs { std.sys.Host, Native } {
+    if setting_error("id",id)!="" || dest=="" || !protected_parent(dest) || !protected_parent(path) { return false }
+    let lock = std.sys.Fs.open(watch_parent(path),.ReadNonBlockNoFollow) ?? return false
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock,.ExclusiveNonBlocking) ?? return false
+    let old = watch_text(path,65536,false) ?? return false
+    let config = parse_settings(old)
+    if config.error!="" { return false }
+    if (config.values.get("/file_ids") ?? "")=="" { old.push("\n[[app]]\nid = \"app\"\nname = \"Application\"\n") }
+    let key = std.text.to_hex(std.sys.Random.bytes(32) ?? return false)
+    let digest = hash_hex(key,b"")
+    old.push("\n[[app]]\nid = \"$id\"\nname = \"$id\"\nkind = \"logs\"\ndigest = \"$digest\"\n")
+    if old.len()>65536 || parse_settings(old).error!="" || !private_create(dest,"$key\n") { return false }
+    std.sys.Fs.write(path,std.bytes.of_str(old)) ?? return false
+    true
+}
+
+fn logs_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError } {
+    if (args.len()==5 || (args.len()==7 && args[5]=="--config")) && args[1]=="add" && args[3]=="--key-out" {
+        if logs_add(args[2],args[4],args.get(6) ?? "/$CONF") {
+            say("Logs app added. Provision the private key and restart Icebase.")
+            return 0
+        }
+        return fail_start("check the app id, settings and new key file")?
+    }
+    fail_start("expected logs add ID --key-out FILE [--config FILE]")?
+}
+
+fn watch_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError } {
+    // TODO(piece 2): supply .Some(WatchParser { parse: ... }) here. Adapt log_line,
+    // log_step and the input filter to WatchResult, including ignored previews and cursors.
+    watch_with(args,.None)?
+}
+
+fn watch_with(args: Vec<str>, move parser: Option<WatchParser>) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError } {
+    if (std.os.current_euid() ?? 0u32)==0 { return fail_start("watch needs an unprivileged account")? }
+    let action = args.get(1) ?? ""
+    if args.len()>2 || (args.len()==2 && !one(action,"init --check")) { return fail_start("expected watch [init|--check]")? }
+    if !protected_parent(WATCH_CONFIG) { return fail_start("use a protected working directory")? }
+    if action=="init" {
+        if std.sys.Fs.exists(WATCH_CONFIG) ?? true { return fail_start("settings already exist")? }
+        std.sys.Fs.create_dir_mode(WATCH_DIR,448) ?? return fail_start("cannot create private state directory")?
+        if !private_create(WATCH_CONFIG,WATCH_SAMPLE) { return fail_start("cannot create settings")? }
+        say("Edit $WATCH_CONFIG then run icebase watch --check.")
+        return 0
+    }
+    let config = watch_settings(watch_text(WATCH_CONFIG,65536,false) ?? "") ?? return fail_start("invalid $WATCH_CONFIG")?
+    if watch_key(config)=="" { return fail_start("expected a private report key file")? }
+    let dir = std.sys.Fs.open(WATCH_DIR,.ReadNonBlockNoFollow) ?? return fail_start("run icebase watch init")?
+    defer std.sys.Fs.close_quiet(move dir)
+    let info = std.sys.Fs.stat_fd(dir) ?? return 1
+    if info.kind!=.Dir || info.mode & 63!=0 { return fail_start("expected private state directory")? }
+    if action!="--check" { std.sys.Fs.lock(dir,.ExclusiveNonBlocking) ?? return fail_start("watch already running")? }
+    let state = watch_load(config) ?? return fail_start("invalid watcher state")?
+    let .Some(parse) = move parser else { return fail_start("log parser unavailable in this build")? }
+    watch_run(config,move state,action=="--check",move parse)
+}

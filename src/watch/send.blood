@@ -1,0 +1,217 @@
+namespace icebase
+
+const WATCH_SECOND: u64 = 1000000000
+
+fn watch_spawn(program: str, move args: Vec<str>, pipe: bool, timeout: u64) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args=move args
+    cmd.timeout_ns=timeout
+    std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin: if pipe { .Pipe } else { .Null },
+        stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
+}
+
+fn watch_send(config: WatchSettings, batch: LogBatch) -> bool needs { std.sys.Host } {
+    let key = watch_key(config)
+    let body = log_encode(batch)
+    if key=="" || log_decode(std.bytes.of_str(body)) is .None { return false }
+    let args: Vec<str> = ["-q","-gs","--proto","=https","--max-time","8","--max-filesize","512",
+        "-H","@-","-H","Content-Type: application/json","--data-raw",move body,"-w","%{http_code}","--",config.url.clone()]
+    let child = watch_spawn("curl",move args,true,10*WATCH_SECOND) ?? return false
+    let ok = watch_reply(mut child,key)
+    if !ok { std.sys.IoChild.abort(move child); return false }
+    (std.sys.IoChild.wait(move child) ?? return false)==.Code { code: 0 }
+}
+
+fn watch_reply(mut child: std.sys.IoChild, key: str) -> bool needs { std.sys.Process } {
+    child.write_all(std.bytes.of_str("Authorization: Bearer $key\n")) ?? return false
+    child.close_stdin()
+    let out = std.bytes.Bytes.new()
+    while out.len()<=512 {
+        if (child.read_stdout_some(mut out) ?? return false)==0 { return (out.to_str() ?? "")=="{\"accepted\":true}202" }
+    }
+    false
+}
+
+fn deliver(mut t: WatchTick, config: WatchSettings, mut delay: u64, mut next: u64) needs { Native, std.sys.Host } {
+    let now = std.sys.Clock.wall().ns
+    if !t.state.queue.is_empty() && std.sys.Clock.now()>=next && now>=1000000000 && now-1000000000>=t.state.last {
+        t.state.flight=true
+        t.state.last=now
+        checkpoint(t.state)
+        if watch_send(config,t.state.queue[0]) {
+            t.state.queue.drop_front(1)
+            t.state.flight=false
+            delay=1
+            t.dirty=true
+        } else {
+            delay=std.num.min(delay*2,60u64)
+            say("Delivery failed. Retrying in $delay seconds.")
+            t.dirty=false
+        }
+        next=std.sys.Clock.now()+delay*WATCH_SECOND
+        t.index=waiting(t.state)
+    }
+    if t.dirty { checkpoint(t.state); t.dirty=false }
+}
+
+fn watch_status(p: WatchPosition, r: WatchReader) needs { std.sys.Stdio } {
+    let status = if r.available { "readable" } else { "unavailable" }
+    say("${p.origin} $status gaps=${p.gaps} lost=${p.lost}")
+    for line in r.preview { say(line) }
+}
+
+fn watch_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) needs { std.sys.Host, Native } {
+    if std.sys.Clock.now()<r.retry { return }
+    let gaps = t.state.positions[i].gaps
+    let lost = t.state.positions[i].lost
+    let ok = if input.file!="" { file_poll(mut t,mut r,i,input) } else { journal_poll(mut t,mut r,i,input) }
+    let change = r.available!=ok || r.retry==0 || gaps!=t.state.positions[i].gaps || lost!=t.state.positions[i].lost
+    r.available=ok
+    r.retry=if ok { 1 } else { std.sys.Clock.now()+WATCH_SECOND }
+    if change && !r.check { watch_status(t.state.positions[i],r) }
+}
+
+fn watch_run(config: WatchSettings, move s: WatchState, check: bool, move parser: WatchParser) -> u8 needs { std.sys.Host, Native } {
+    let readers = Vec.new_linear<WatchReader>()
+    let positions = Vec.new<u64>()
+    for input in config.inputs {
+        for i in 0u64..s.positions.len() {
+            if s.positions[i].origin==input.origin { positions.push(i) }
+        }
+        readers.push_linear(WatchReader { bytes: std.bytes.Bytes.new(), preview: [], check: check })
+    }
+    let index = waiting(s)
+    let t = WatchTick { state: move s, index: move index, parser: move parser }
+    let delay = 1u64
+    let next = if t.state.flight { std.sys.Clock.now()+WATCH_SECOND } else { 0u64 }
+    let result = 0u8
+    loop {
+        t.busy=false
+        let minute = std.sys.Clock.wall().ns/60000000000
+        if t.state.minute!=minute { t.state.minute=minute; t.state.groups.clear() }
+        if !check && notices(mut t.state,mut t.index) { t.dirty=true }
+        for j in 0u64..config.inputs.len() {
+            let i = positions[j]
+            watch_poll(mut t,mut readers[j],i,config.inputs[j])
+            if check {
+                while t.busy {
+                    t.busy=false
+                    watch_poll(mut t,mut readers[j],i,config.inputs[j])
+                }
+                watch_status(t.state.positions[i],readers[j])
+                if !readers[j].available { result=1 }
+            }
+        }
+        if check { break }
+        if notices(mut t.state,mut t.index) { t.dirty=true }
+        deliver(mut t,config,mut delay,mut next)
+        if !t.busy { std.sys.Clock.sleep(std.time.Duration { ns: 100000000 }) }
+    }
+    for r in move readers {
+        let WatchReader { fd, child, .. } = move r
+        if move fd is .Some(f) { std.sys.Fs.close_quiet(move f) }
+        if move child is .Some(c) { std.sys.IoChild.abort(move c) }
+    }
+    result
+}
+
+fn journal_args(input: WatchInput) -> Vec<str> {
+    let args: Vec<str> = ["--output=json","--no-pager","--output-fields=MESSAGE,PRIORITY"]
+    args.push(if input.unit=="" { "--priority=err" } else { "--unit=${input.unit}" })
+    args
+}
+
+// journalctl can seek to a neighbouring record when the requested cursor expired.
+// Verify the inclusive result before asking for an exclusive follow.
+fn journal_probe(t: WatchTick, input: WatchInput, cursor: str) -> Option<str> needs { std.sys.Host } {
+    let args = journal_args(input)
+    args.push(if cursor=="" { "--lines=1" } else { "--cursor=$cursor" })
+    let child = watch_spawn("journalctl",move args,false,3*WATCH_SECOND) ?? return .None
+    let data = std.bytes.Bytes.new()
+    while data.len()<=LOG_LINE_BYTES {
+        let n = child.read_stdout_some(mut data) ?? break
+        if n==0 {
+            let status = std.sys.IoChild.wait(move child) ?? return .None
+            if status==(.Code { code: 0 }) && data.is_empty() { return .Some("") }
+            return .None
+        }
+        if std.bytes.find_byte_opt(data,10) is .Some(end) {
+            if end>LOG_LINE_BYTES { break }
+            let parse = t.parser.parse
+            let row = parse(input,LogFrame {},data.view_of()[0..end],false,false)
+            std.sys.IoChild.abort(move child)
+            if !watch_cursor(row.cursor) { return .None }
+            return .Some(move row.cursor)
+        }
+    }
+    std.sys.IoChild.abort(move child)
+    .None
+}
+
+fn journal_start(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) -> bool needs { std.sys.Host } {
+    let args = journal_args(input)
+    let cursor = t.state.positions[i].cursor.clone()
+    if cursor!="" || (!r.check && t.state.positions[i].offset==0) {
+        // Some journal versions reject a vanished cursor instead of seeking past it.
+        // Only declare a gap after a successful independent readability check.
+        let actual = journal_probe(t,input,cursor) ?? {
+            if cursor=="" || journal_probe(t,input,"") is .None { return false }
+            ""
+        }
+        if cursor!="" && actual!=cursor {
+            t.state.positions[i].gaps=watch_total(t.state.positions[i].gaps,1)
+            cursor=""
+        } else { cursor=actual }
+        t.state.positions[i].cursor=cursor.clone()
+        t.state.positions[i].offset=1
+        t.dirty=true
+    }
+    let timeout = if r.check { 10*WATCH_SECOND } else { 0u64 }
+    if !r.check {
+        args.push("--follow")
+        args.push("--no-tail")
+        if cursor!="" { args.push("--after-cursor=$cursor") }
+        r.cursor=move cursor
+    }
+    let child = watch_spawn("journalctl",move args,false,timeout) ?? return false
+    if std.mem.replace(mut r.child,.Some(move child)) is .Some(old) { std.sys.IoChild.abort(move old) }
+    true
+}
+
+fn journal_read(mut child: std.sys.IoChild, mut data: std.bytes.Bytes, check: bool) -> i64 {
+    try {
+        let n = child.read_stdout_within(mut data,if check { 10*WATCH_SECOND } else { 1000000u64 })?
+        return n.to_i64()
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if !check && kind is .TimedOut { return -1 }
+            return -2
+        }
+    }
+}
+
+fn journal_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) -> bool needs { Native, std.sys.Host } {
+    if r.child is .None {
+        if !journal_start(mut t,mut r,i,input) { return false }
+    }
+    let .Some(child) = std.mem.replace(mut r.child,.None) else { return false }
+    let data = std.bytes.Bytes.new()
+    let n = journal_read(mut child,mut data,r.check)
+    if n==0 {
+        let exit = std.sys.IoChild.wait(move child) ?? return false
+        watch_idle(mut t,mut r,i,input,true)
+        watch_close(mut r)
+        return r.check && exit==.Code { code: 0 }
+    }
+    if n == -2 {
+        std.sys.IoChild.abort(move child)
+        watch_close(mut r)
+        return false
+    }
+    if std.mem.replace(mut r.child,.Some(move child)) is .Some(old) { std.sys.IoChild.abort(move old) }
+    if n>0 {
+        watch_chunk(mut t,mut r,i,input,data.view_of())
+        t.busy=true
+    } else { watch_idle(mut t,mut r,i,input,false) }
+    true
+}

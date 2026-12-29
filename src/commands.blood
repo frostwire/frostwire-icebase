@@ -8,6 +8,8 @@ const HELP: str = r#"Usage: icebase COMMAND
         Use --update to replace an installed program with this build.
   serve [--config FILE]         Listen on loopback (default command)
   check-config [--config FILE]  Validate settings
+  logs add ID --key-out FILE [--config FILE]  Register a logs app and create its private key
+  watch [init|--check]          Read local logs using icewatch.toml in this directory
   doctor                        Check installation and send a temporary report
   password [--yes]              Replace admin password (generate with --yes)
   token                         Generate a replacement MCP token
@@ -96,11 +98,13 @@ fn screens(mut o: Options) -> bool needs { Native } {
     o.domain=="" || valid_domain(o.domain)
 }
 
-fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError } {
+fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Host } fails { std.sys.IoError } {
     if one(command,"help --help -h") || (args.get(1) ?? "")=="--help" {
         std.sys.Stdio.write_out(std.bytes.of_str("$HELP\n$SUPPORT\n"))?
         return 0
     }
+    if command=="watch" { return watch_command(args)? }
+    if command=="logs" { return logs_command(args)? }
     if command=="map" { return map_command(args)? }
     let system=Native.system()
     if system==2 && one(command,"compare copy-status backup") { return fail_start("$command needs Linux or macOS")? }

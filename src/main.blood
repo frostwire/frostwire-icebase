@@ -148,7 +148,7 @@ pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict } {
         if args.len()!=i && (args.len()!=i+2 || (args.get(i) ?? "")!="--config") {
             return fail_start("expected [serve|check-config] [--config FILE]")?
         }
-        let path = args.get(i+1) ?? "/etc/icebase/icebase.toml"
+        let path = args.get(i+1) ?? "/$CONF"
         let config = read_settings(path,args.len()==i)
         if config.error!="" { return fail_start(config.error)? }
         let port = chosen_port(config.values)
