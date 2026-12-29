@@ -1,0 +1,64 @@
+namespace icebase
+
+const LOG_SOURCES: str = "php nginx rust journal text"
+const LOG_LINE_BYTES: u64 = 65536
+const LOG_ENTRY_LINES: u64 = 100
+const LOG_MAX_COUNT: i64 = 1000000
+
+// Empty strings stand for absent optional fields in memory only.
+@derive(std.Json)
+struct LogBatch {
+    schema_version: i64 = 1
+    report_type: str = "log"
+    platform: str = ""
+    origin: str = ""
+    source: str = ""
+    level: str = "error"
+    @std.Json(omit_empty) location: str = ""
+    @std.Json(omit_empty) template: str = ""
+    count: i64 = 1
+    batch_id: str = ""
+}
+
+// Only cleaned words and locations cross a line boundary. Cursor stays local.
+struct LogEvent { source: str = "", level: str = "error", location: str = "", template: str = "" }
+struct LogLine { kind: str = "", event: LogEvent = LogEvent {}, cursor: str = "", lost: bool = false }
+struct LogFrame { kind: str = "", event: LogEvent = LogEvent {}, lines: u64 = 0, draining: bool = false }
+struct LogStep { frame: LogFrame = LogFrame {}, event: Option<LogEvent> = .None, lost: i64 = 0 }
+
+@derive(Copy)
+struct LogIdentity { device: u64 = 0, inode: u64 = 0, size: u64 = 0 }
+struct LogPosition { identity: LogIdentity = LogIdentity {}, offset: u64 = 0, cursor: str = "" }
+@derive(Copy)
+struct LogDecision { offset: u64 = 0, gap: bool = false, rotated: bool = false }
+@derive(Copy)
+struct LogCount { kept: i64 = 0, lost: i64 = 0 }
+
+fn log_location(source: str, value: str) -> bool {
+    if value=="" || value.len()>120 || !one(source,"php rust") { return false }
+    if source=="rust" && !value.contains("/") {
+        for part in value.split("::") {
+            if !fits(part,120,WORD) || begins(part,DIGITS) { return false }
+        }
+        return true
+    }
+    let suffix = split_first(value,":")
+    if !fits(suffix.after,9,DIGITS) || (std.num.parse_u64(suffix.after) ?? 0u64)==0 { return false }
+    let path = split_first(suffix.before,"/")
+    for part in [path.before,path.after.clone()] {
+        if !fits(part,120,"$WORD.-") || part=="." || part==".." { return false }
+    }
+    let ext = if source=="php" { ".php" } else { ".rs" }
+    path.after.len()>ext.len() && path.after.ends_with(ext)
+}
+
+// Byte length in decimal followed by ':' makes field boundaries unambiguous.
+fn log_group(batch: LogBatch) -> str needs { Native } {
+    let site = if batch.location.contains("/") { split_first(batch.location,":").before } else { batch.location.clone() }
+    let key = ""
+    for part in ["log",batch.platform.clone(),batch.origin.clone(),batch.source.clone(),batch.level.clone(),batch.template.clone(),site] {
+        let size = part.len()
+        key.push("$size:$part")
+    }
+    hash_hex(key,b"")
+}

@@ -1,0 +1,265 @@
+namespace icebase
+
+// No input prefix is safe to cut before classification. A token may end in
+// an address or a path separator many bytes past the display boundary.
+fn log_scrub(message: str) -> str {
+    if message.len()>LOG_LINE_BYTES*LOG_ENTRY_LINES { return "" }
+    let clean = mask_log(fold_log(message))
+    if mask_log(clean)!=clean { return "" }
+    clean
+}
+
+priv fn fold_log(message: str) -> str {
+    let out = ""
+    let space = false
+    let i = 0u64
+    while i<message.len() {
+        let rune = std.text.decode_char(message,i)
+        let c = rune.c
+        if (c>=9 && c<=13) || c==32 || c==133 || c==160 || c==5760 || (c>=8192 && c<=8202)
+            || c==8232 || c==8233 || c==8239 || c==8287 || c==12288 {
+            space = out!=""
+        } else if c>32 && (c<127 || c>159) && (c<8203 || c>8207)
+            && (c<8234 || c>8238) && (c<8288 || c>8303) && c!=65279 {
+            if space { out.push(" "); space=false }
+            out.push(message[i..i+rune.len])
+        }
+        i+=rune.len
+    }
+    out
+}
+
+priv fn log_digit(b: u8) -> bool { b>=48 && b<=57 }
+priv fn log_quote(b: u8) -> bool { b==34 || b==39 || b==96 }
+
+priv fn log_letter(b: u8) -> bool { (b>=65 && b<=90) || (b>=97 && b<=122) }
+
+// The apostrophe of "can't" or "server's" belongs to its word and opens no quotation.
+priv fn contraction(s: str, i: u64) -> bool {
+    if s.byte(i)!=39 || i==0 || !log_letter(s.byte(i-1)) { return false }
+    let end = i+1
+    while end<s.len() && end-i<4 && log_letter(s.byte(end)) { end+=1 }
+    if !one(std.text.ascii_lower_str(s[i+1..end].clone()),"t s d m re ve ll") { return false }
+    end==s.len() || log_separator(s.byte(end)) || s.byte(end)==46 || s.byte(end)==58
+}
+
+priv fn quote_end(s: str, start: u64) -> u64 {
+    let i = start+1
+    while i<s.len() {
+        let b = s.byte(i)
+        i+=1
+        if b==s.byte(start) && !contraction(s,i-1) { break }
+        if b==92 && i<s.len() { i+=1 }
+    }
+    i
+}
+
+priv fn log_separator(b: u8) -> bool {
+    b==32 || b==44 || b==59 || b==40 || b==41 || b==123 || log_quote(b)
+}
+
+priv fn word_end(s: str, start: u64) -> u64 {
+    let i = start
+    while i<s.len() && (!log_separator(s.byte(i)) || contraction(s,i)) { i+=1 }
+    i
+}
+
+// Bound lookahead even for lines made entirely of parentheses and spaces.
+priv fn phone_end(s: str, start: u64) -> u64 {
+    let i = start
+    let digits = 0u64
+    let end = start
+    let grouped = false
+    while i<s.len() && i-start<64 {
+        let b = s.byte(i)
+        if log_digit(b) { digits+=1; end=i+1 }
+        else if b==32 || b==45 || b==40 || b==41 {
+            if i>start && i+1<s.len() && (log_digit(s.byte(i+1)) || s.byte(i+1)==40) { grouped=true }
+            if b==40 && i>start && s.byte(i-1)!=32 { break }
+        } else if b!=43 || i!=start { break }
+        i+=1
+    }
+    if end<s.len() && !log_separator(s.byte(end)) { return start }
+    if grouped && digits>=7 { end } else { start }
+}
+
+priv fn iban_end(s: str, start: u64) -> u64 {
+    if start+5>s.len() || !log_digit(s.byte(start+2)) || !log_digit(s.byte(start+3))
+        || s.byte(start)<97 || s.byte(start)>122 || s.byte(start+1)<97 || s.byte(start+1)>122 { return start }
+    let i = start+4
+    while i<s.len() && (s.byte(i)==32 || s.byte(i)==45) {
+        let j = i+1
+        while j<s.len() && (log_digit(s.byte(j)) || (s.byte(j)>=97 && s.byte(j)<=122)) { j+=1 }
+        if j-i<2 || j-i>5 { break }
+        i=j
+    }
+    if i>=start+13 { i } else { start }
+}
+
+// Short all-letter keys can still look like ordinary prose. Treat long
+// runs with multiple capitals as opaque, including before base64 padding.
+priv fn opaque_log_word(word: str) -> bool {
+    if word.len()<16 { return false }
+    let caps = 0u64
+    for i in 0..word.len() {
+        if word.byte(i)>=65 && word.byte(i)<=90 { caps+=1 }
+    }
+    caps>=2
+}
+
+priv fn log_atom(word: str) -> str {
+    let digits = 0u64
+    let points = 0u64
+    let letters = 0u64
+    let numeric = true
+    for i in 0..word.len() {
+        let b = word.byte(i)
+        if log_digit(b) { digits+=1 }
+        else if b==46 { points+=1 }
+        else if i!=0 || (b!=43 && b!=45) {
+            numeric=false
+            if (b>=65 && b<=90) || (b>=97 && b<=122) || b>=192 { letters+=1 }
+            else if b<128 && b!=39 && b!=45 && b!=95 { return "{value}" }
+        }
+    }
+    if digits>0 && numeric && points<=1 { return "{number}" }
+    if digits>0 || points>0 || letters>24 || opaque_log_word(word) { return "{value}" }
+    word.clone()
+}
+
+// A lowercase verb alone is often prose. Locate corroborating clauses
+// once, so repeated verbs never rescan the remaining message.
+@derive(Copy)
+priv struct Clauses { from_at: u64, set_at: u64, as_at: u64 }
+
+priv fn sql_start(word: str, lower: str, rest: str, end: u64, clauses: Clauses) -> bool {
+    if !one(lower,"select insert update delete replace alter create drop truncate grant revoke with") { return false }
+    if word!=lower && lower!="with" { return true }
+    if lower=="select" { return rest.starts_with(" *") || clauses.from_at>=end }
+    if lower=="update" { return clauses.set_at>=end }
+    if lower=="with" { return clauses.as_at>=end }
+    rest.starts_with(" into ") || rest.starts_with(" from ") || rest.starts_with(" table ")
+        || rest.starts_with(" database ") || rest.starts_with(" index ")
+}
+
+priv fn append_log_word(mut out: str, word: str) {
+    if word.contains("::") { out.push("{value}"); return }
+    let end = word.len()
+    while end>0 {
+        let b = word.byte(end-1)
+        if b!=46 && b!=33 && b!=63 && b!=58 { break }
+        end-=1
+    }
+    out.push(log_atom(word[0..end].clone()))
+    out.push(word[end..word.len()])
+}
+
+priv fn mask_log(s: str) -> str {
+    let lower = std.text.ascii_lower_str(s)
+    let clauses = Clauses {
+        from_at: lower.rfind(" from ") ?? 0u64
+        set_at: lower.rfind(" set ") ?? 0u64
+        as_at: lower.rfind(" as (") ?? 0u64
+    }
+    let out = ""
+    let i = 0u64
+    let secret = false
+    while i<s.len() {
+        let b = s.byte(i)
+        let rest = lower[i..s.len()]
+        if rest.starts_with(", client:") { break }
+        if b==32 || b==44 || b==59 || b==41 {
+            out.push(s[i..i+1])
+            i+=1
+            continue
+        }
+        if b==123 {
+            if s[i..s.len()].starts_with("{value}") || s[i..s.len()].starts_with("{number}") {
+                let n = if rest.starts_with("{value}") { 7u64 } else { 8u64 }
+                if secret { out.push("{value}") } else { out.push(s[i..i+n]) }
+                secret=false
+                i+=n
+                continue
+            }
+            out.push("{value}")
+            break
+        }
+        if log_quote(b) {
+            out.push("{value}")
+            i=quote_end(s,i)
+            secret=false
+            continue
+        }
+        if b==91 {
+            let bracket = s[i..word_end(s,i)]
+            if !bracket.contains("::") && !bracket.contains("]:") { out.push("{value}"); break }
+        }
+        if b==40 || b==43 || log_digit(b) {
+            let end = phone_end(s,i)
+            if end>i { out.push("{value}"); i=end; secret=false; continue }
+            if b==40 {
+                if secret { out.push("{value}"); break }
+                out.push("(")
+                i+=1
+                continue
+            }
+        }
+        let account = iban_end(lower,i)
+        if account>i { out.push("{value}"); i=account; secret=false; continue }
+        let end = word_end(s,i)
+        let raw = s[i..end]
+        let label = lower[i..end]
+        let sep = label.find(":") ?? label.len()
+        let eq = label.find("=") ?? label.len()
+        let cut = std.num.min(sep,eq)
+        let name = label[0..cut]
+        if one(name,"authorization proxy-authorization cookie set-cookie query sql") {
+            if secret { out.push("{value}"); break }
+            let stop = if cut<label.len() { i+cut+1 } else { i+cut }
+            out.push(s[i..stop])
+            if cut==label.len() && lower[end..s.len()].starts_with(" :") { out.push(":") }
+            if stop<s.len() { out.push(" {value}") }
+            break
+        }
+        if sql_start(raw,label,lower[end..s.len()],end,clauses) { out.push("{value}"); break }
+        if label=="array" && lower[end..s.len()].starts_with(" (") {
+            if !secret { out.push(raw); out.push(" ") }
+            out.push("{value}")
+            break
+        }
+        if secret {
+            if label=="is" || label=="is:" || label=="=" || label==":" { out.push(raw) }
+            else { out.push("{value}"); secret=false }
+            i=end
+            continue
+        }
+        if label=="=" { out.push("="); secret=true; i=end; continue }
+        let assignment = eq==cut && eq<label.len() && !label[eq..label.len()].starts_with("==")
+            && (end<s.len() || eq+1<label.len())
+        let sensitive = one(name,"bearer password passwd pwd token secret api_key apikey")
+            || name.ends_with("_token") || name.ends_with("_password")
+        if (assignment || sensitive) && fits(name,24,"$LOWER-_") && !opaque_log_word(raw[0..cut]) {
+            out.push(s[i..i+cut])
+            i+=cut
+            if cut<label.len() { out.push(s[i..i+1]); i+=1 }
+            secret=true
+            continue
+        }
+        append_log_word(mut out,raw)
+        i=end
+    }
+    cut_log(out)
+}
+
+priv fn cut_log(out: str) -> str {
+    if out.len()<=200 { return out.trim() }
+    let end = out.floor_char_boundary(200)
+    for n in 1..8 {
+        let last = end-n
+        if out.byte(last)==123 && (out[last..out.len()].starts_with("{number}") || (n<7 && out[last..out.len()].starts_with("{value}"))) {
+            end=last
+            break
+        }
+    }
+    out[0..end].trim()
+}

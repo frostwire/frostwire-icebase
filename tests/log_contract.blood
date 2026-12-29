@@ -1,0 +1,188 @@
+namespace icebase
+
+test "log masking vectors" {
+    assert log_scrub("could not refresh categories: timeout")=="could not refresh categories: timeout"
+    assert log_scrub("échec réseau 東京")=="échec réseau 東京"
+    assert log_scrub("user Ada failed")=="user Ada failed"
+    assert log_scrub("Undefined array key \"foo\"")=="Undefined array key {value}"
+    assert log_scrub("missing 'blue sky'")=="missing {value}"
+    assert log_scrub("cut \"private tail")=="cut {value}"
+    assert log_scrub("after 42 attempts")=="after {number} attempts"
+    assert log_scrub("drift -3.25 seconds")=="drift {number} seconds"
+    assert log_scrub("fault 0xdeadbeef")=="fault {value}"
+    assert log_scrub("job 550e8400-e29b-41d4-a716-446655440000")=="job {value}"
+    assert log_scrub("peer 192.0.2.1:80")=="peer {value}"
+    assert log_scrub("peer 2001:db8::1")=="peer {value}"
+    assert log_scrub("host cache.example.org")=="host {value}"
+    assert log_scrub("mail ada@example.org")=="mail {value}"
+    assert log_scrub("fetch https://example.org/a?q=b")=="fetch {value}"
+    assert log_scrub("open /srv/private/file")=="open {value}"
+    assert log_scrub("open C:\\Users\\Ada\\data")=="open {value}"
+    assert log_scrub("user=alice failed")=="user={value} failed"
+    assert log_scrub("Bearer abc.def.ghi")=="Bearer {value}"
+    assert log_scrub("Authorization: Basic secret more")=="Authorization: {value}"
+    assert log_scrub("Cookie: sid=abc; theme=blue")=="Cookie: {value}"
+    assert log_scrub("denied, client: 192.0.2.1, request: \"GET /\"")=="denied"
+    assert log_scrub("database error for query SELECT name FROM users")=="database error for query {value}"
+    assert log_scrub("bad abcdefghijklmnopqrstuvwxyz")=="bad {value}"
+    assert log_scrub("stale worker7")=="stale {value}"
+    assert log_scrub("peer [2001:db8::1%eth0]:443")=="peer {value}"
+    assert log_scrub("peer 2001:db8::f%zone")=="peer {value}"
+    assert log_scrub("login user:password@example.org")=="login {value}"
+    assert log_scrub("mail demo%40example%2Eorg")=="mail {value}"
+    assert log_scrub("jwt eyJabc.eyJdef.sig")=="jwt {value}"
+    assert log_scrub("key ABCDEFGHIJKLMNOPQRSTUVWX")=="key {value}"
+    assert log_scrub("key AbCdEfGhIjKlMnOpQrStUv==")=="key {value}"
+    assert log_scrub("call +1 202 555 0100")=="call {value}"
+    assert log_scrub("call (202) 555-0100")=="call {value}"
+    assert log_scrub("iban ZZ00 EXAM PLEA 1234 5678")=="iban {value}"
+    assert log_scrub("iban ZZ00-EXAM-PLEA-1234-5678")=="iban {value}"
+    assert log_scrub("card 0000 1111 2222 3333")=="card {value}"
+    assert log_scrub("card 0000-1111-2222-3333")=="card {value}"
+    assert log_scrub("data {\"name\":\"hidden\",\"id\":42}")=="data {value}"
+    assert log_scrub("data \"secret\":\"hidden\"")=="data {value}:{value}"
+    assert log_scrub("password is hunter2")=="password is {value}"
+    assert log_scrub("TOKEN: hidden")=="TOKEN: {value}"
+    assert log_scrub("access_token=hidden")=="access_token={value}"
+    assert log_scrub("Array ( [name] => hidden )")=="Array {value}"
+    assert log_scrub("[name] => hidden")=="{value}"
+    assert log_scrub("open D:\\example\\hidden")=="open {value}"
+    assert log_scrub("open \\\\example.org\\share\\docs")=="open {value}"
+    assert log_scrub("open ../example/docs")=="open {value}"
+    assert log_scrub("open dir/file")=="open {value}"
+    assert log_scrub("host 例.example.org")=="host {value}"
+    assert log_scrub("host xn--demo.example.org")=="host {value}"
+    assert log_scrub("Duplicate entry 'x' for key 'y'")=="Duplicate entry {value} for key {value}"
+    assert log_scrub("could not select a server")=="could not select a server"
+    assert log_scrub("failed select name from records")=="failed {value}"
+    assert log_scrub("failed SELECT * FROM records")=="failed {value}"
+    assert log_scrub("Set-Cookie: a=b; path=/")=="Set-Cookie: {value}"
+    assert log_scrub("Can't connect to server on 'db1' (111)")=="Can't connect to server on {value} ({number})"
+    assert log_scrub("it doesn't exist, won't retry")=="it doesn't exist, won't retry"
+    assert log_scrub("name O'Brien failed")=="name O{value}"
+    assert log_scrub("open 'it's private'")=="open {value}"
+    assert log_scrub("dead beef, retry!")=="dead beef, retry!"
+    assert log_scrub("missing 'a\\'b' end")=="missing {value} end"
+    assert log_scrub("token \"long secret\" failed")=="token {value} failed"
+    assert log_scrub("peer 2001:db8::")=="peer {value}"
+    assert log_scrub("password is: hidden")=="password is: {value}"
+    assert log_scrub("user = hidden failed")=="user = {value} failed"
+    assert log_scrub("Authorization:")=="Authorization:"
+    assert log_scrub("error: password=hidden")=="error: password={value}"
+    assert log_scrub("input QWxwaGFCZXRhRGFt=")=="input {value}"
+    assert log_scrub("password: (hidden account)")=="password: {value}"
+    assert log_scrub("failed select * from accounts")=="failed {value}"
+    assert log_scrub("With no connection")=="With no connection"
+    assert log_scrub("input QWxwaGFCZXRhRGFt= failed")=="input {value} failed"
+    assert log_scrub("input QWxwaGFCZXRhRGFt failed")=="input {value} failed"
+    assert log_scrub("configurationparameter missing")=="configurationparameter missing"
+    assert log_scrub("Authorization : Basic hidden")=="Authorization: {value}"
+    assert log_scrub("open a/b/c failed")=="open {value} failed"
+    assert log_scrub("pass\u{0000}word hidden")=="password {value}"
+    assert log_scrub("token Authorization: Basic hidden more")=="token {value}"
+    assert log_scrub("key=Cookie: user=hidden; private details")=="key={value}"
+    assert log_scrub("user=hidden, client: 192.0.2.1")=="user={value}"
+    assert log_scrub("retry {number} times for {value}")=="retry {number} times for {value}"
+}
+
+test "log wire examples" {
+    let bodies = [
+        r#"{"schema_version":1,"report_type":"log","platform":"news","origin":"web","source":"php","level":"warning","location":"theme/file.php:12","template":"Undefined array key {value}","count":3,"batch_id":"a757eb255b1743ca99a0d05093b62360"}"#,
+        r#"{"schema_version":1,"report_type":"log","platform":"news","origin":"proxy","source":"nginx","level":"error","template":"upstream timed out","count":80,"batch_id":"de8ac901c62744a1ac3d888aa18f105e"}"#,
+        r#"{"schema_version":1,"report_type":"log","platform":"news","origin":"index","source":"rust","level":"error","location":"app::index","template":"could not refresh categories: timeout","count":2,"batch_id":"898d0ef7230774221e0f53a708876cb1"}"#,
+        r#"{"schema_version":1,"report_type":"log","platform":"news","origin":"system","source":"journal","level":"error","template":"Out of memory","count":1,"batch_id":"aa45ea3bffba44938009cc857438af76"}"#,
+        r#"{"schema_version":1,"report_type":"log","platform":"news","origin":"jobs","source":"text","level":"error","count":6,"batch_id":"eeae703afcbb42f88550ab49fc1ac69a"}"#
+    ]
+    for body in bodies {
+        let .Some(batch) = log_decode(std.bytes.of_str(body)) else { assert false; return }
+        assert log_encode(batch)==body
+    }
+    let first = bodies[0]
+    for bad in ["all","default","A","x.y","unknown","other",""] {
+        assert log_decode(std.bytes.of_str(first.replace("news",bad))).is_none()
+    }
+    for bad in ["", "app::", "::app", "app::9", "src/demo.rs:0", "src/demo.rs:12:3"] {
+        assert !log_location("rust",bad)
+    }
+    assert log_location("rust","src/demo.rs:12")
+    assert log_location("rust","app::queue_1")
+    assert !log_location("nginx","src/demo.rs:12")
+    assert log_decode(std.bytes.of_str(first.replace("web","web/one"))).is_none()
+    assert log_decode(std.bytes.of_str(first.replace("a757","A757"))).is_none()
+    assert log_decode(std.bytes.of_str(first.replace("php","mysql"))).is_none()
+    assert log_decode(std.bytes.of_str(first.replace(":1,",":2,"))).is_none()
+    assert log_decode(std.bytes.of_str(first.replace("\"count\":3,",""))).is_none()
+    assert log_decode(std.bytes.of_str(first.replace("\"level\":\"warning\",",""))).is_none()
+    let padded = first.clone()
+    while padded.len()<2048 { padded.push(" ") }
+    assert log_decode(std.bytes.of_str(padded)).is_some()
+    assert log_decode(std.bytes.of_str("$padded ")).is_none()
+    for bad in ["0","-1","1000001","1.0","1e0","null","[]","{}","true","\"1\"","1,\"count\":2","1,\"\\u0063ount\":2","1,\"extra\":1"] {
+        assert log_decode(std.bytes.of_str(first.replace(":3,",":$bad,"))).is_none()
+    }
+    for bad in ["","a.php:1","../a.php:1","a/./b.php:2","a/b.rs:2","a/b.php:0","a/b.php:1234567890","a/b.php:-1","/a/b.php:1"] {
+        assert log_decode(std.bytes.of_str(first.replace("theme/file.php:12",bad))).is_none()
+    }
+    for bad in ["","a@example.org","x\\n","\\ud800","raw 42"] {
+        assert log_decode(std.bytes.of_str(first.replace("Undefined array key {value}",bad))).is_none()
+    }
+    assert log_decode(std.bytes.of_str("$first{}")).is_none()
+    assert log_decode(std.bytes.of_str(bodies[4].replace("error","warning"))).is_none()
+    assert log_decode(std.bytes.of_str(bodies[2].replace("app::index","app:::index"))).is_none()
+    provide { Native } {
+        let .Some(batch) = log_decode(std.bytes.of_str(first)) else { assert false; return }
+        let group = log_group(batch)
+        assert group=="8ffe0ed3e598e332a06b962b1dfa7e26bcbdaac629531086ff29ee32135620c4"
+        batch.location="theme/file.php:999"
+        batch.count=10
+        batch.batch_id=""
+        assert group==log_group(batch)
+        batch.origin="another"
+        assert group!=log_group(batch)
+    }
+}
+
+test "log bounds and arbitrary input" {
+    let prefix = ""
+    for i in 0..49 { prefix.push("abc ") }
+    assert log_scrub("$prefix東京")== "$prefix東"
+    assert log_scrub("$prefix{value}")==prefix.trim()
+    assert log_scrub("$prefix-12")==prefix.trim()
+    let long = "a "
+    while long.len()<65536 { long="$long$long" }
+    assert log_scrub(long).len()==199
+    assert log_scrub(long.replace(" ","@"))=="{value}"
+    let verbs = "select "
+    while verbs.len()<32768 { verbs="$verbs$verbs" }
+    assert log_scrub(verbs).len()==200
+    assert log_scrub("$verbs name from records")=="{value}"
+    let alphabet = ["a","Z","0","9",":","@","/","\\",".","%","=","\"","'"," ","-","+","{","}","[","]","é","東","́","\n","\t","{value}","token"]
+    let seed = 73u64
+    for i in 0..2000 {
+        let input = ""
+        for j in 0..(i%130) {
+            seed=(seed*48271)%2147483647
+            input.push(alphabet[seed%alphabet.len()])
+        }
+        let clean = log_scrub(input)
+        assert clean.len()<=200 && log_scrub(clean)==clean
+    }
+    for i in 0..256 {
+        let raw = std.bytes.Bytes.new()
+        raw.push_str(r#"{"schema_version":1,"report_type":"log","platform":"news","origin":"web","source":"php","level":"error","template":""#)
+        raw.push_byte(i.to_u8())
+        raw.push_str(r#"","count":1,"batch_id":"a757eb255b1743ca99a0d05093b62360"}"#)
+        let result = log_decode(raw.view_of())
+        if i<32 || i>=127 { assert result.is_none() }
+    }
+}
+
+test "logs require their own digest" {
+    let app = "[[app]]\nid=\"news\"\n"
+    let logs = "$app\nkind=\"logs\"\n"
+    let digest = "digest=\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\""
+    assert parse_settings("$logs$digest").error==""
+    assert parse_settings(logs).error!=""
+    assert parse_settings("$app$digest").error!=""
+    assert parse_settings("$logs$digest".replace("abc","ABC")).error!=""
+}

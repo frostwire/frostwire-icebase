@@ -24,7 +24,7 @@ fn setting_error(key: str, value: str) -> str {
     for b in std.bytes.of_str(value) { if b<32 || b==127 { return "expected text without control characters" } }
     if key.starts_with("field.") { return field_error(key.strip_prefix("field.") ?? "",value) }
     let choices = match key {
-        "kind" => "server desktop android native"
+        "kind" => "server desktop android native logs"
         "version" | "build" | "heartbeat_version" | "heartbeat_build" => "token digits version printable"
         "legacy_presence" => "first reject"
         "mcp_build" | "build_filter" => "digits token"
@@ -40,6 +40,7 @@ fn setting_error(key: str, value: str) -> str {
         _ => ""
     }
     if choices!="" && !one(value,choices) { return "expected one of $choices" }
+    if key=="digest" && checked_digest(value)=="" { return "expected 64 lowercase hex digits" }
     if one(key,"id live_group") && (!begins(value,LOWER) || !fits(value,32,"$LOWER${DIGITS}_-") || one(value,"all unknown other default")) {
         return "expected 1..32 lowercase letters, digits, _ or -, letter first, excluding all unknown other default"
     }
@@ -65,7 +66,10 @@ fn check_app(values: std.Map<str,str>, id: str) -> str {
     if (values.get_cloned("$id/cookie") ?? "id")=="shared" && split_first(values.get_cloned("/ids") ?? ""," ").before!=id {
         return "cookie: shared only allowed on first app, use id"
     }
-    let native = (values.get_cloned("$id/kind") ?? "server")=="native"
+    let kind = values.get_cloned("$id/kind") ?? "server"
+    if kind=="logs" && !values.contains("$id/digest") { return "digest: required for logs" }
+    if kind!="logs" && values.contains("$id/digest") { return "digest: only allowed for logs" }
+    let native = kind=="native"
     if !native && values.contains("$id/source_root") { return "source_root: only allowed for native programs" }
     let sep = if native { "::" } else { "." }
     for key in ["packages","reporters"] {

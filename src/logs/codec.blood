@@ -1,0 +1,47 @@
+namespace icebase
+
+fn log_encode(batch: LogBatch) -> str { std.json.encode(batch) }
+
+fn log_decode(raw: [u8]) -> Option<LogBatch> {
+    if raw.len()>2048 { return .None }
+    try { return read_log_batch(raw)? }
+    catch { std.json.Bad { .. } => return .None }
+}
+
+// Read each decoded key once, before any last-value-wins normalization.
+priv fn read_log_batch(raw: [u8]) -> Option<LogBatch> fails { std.json.Bad } {
+    let input = std.json.Pull.with_surrogates(raw,.Reject)
+    input.enter_object()?
+    let seen = std.Set.new<str>()
+    let batch = LogBatch {}
+    while true {
+        let .Some(name) = input.next_field_key()? else { break }
+        let key = std.json.key_str(name)?
+        if !seen.insert(key.clone()) { return .None }
+        match key {
+            "schema_version" => { if input.read_i64()?!=1 { return .None } }
+            "count" => { batch.count=input.read_i64()? }
+            "report_type" => { if input.read_str()?!="log" { return .None } }
+            "platform" => { batch.platform=input.read_str()? }
+            "origin" => { batch.origin=input.read_str()? }
+            "source" => { batch.source=input.read_str()? }
+            "level" => { batch.level=input.read_str()? }
+            "location" => { batch.location=input.read_str()? }
+            "template" => { batch.template=input.read_str()? }
+            "batch_id" => { batch.batch_id=input.read_str()? }
+            _ => return .None
+        }
+    }
+    if !input.at_end() { return .None }
+    for key in ["schema_version","report_type","level","count"] {
+        if !seen.contains(key) { return .None }
+    }
+    if setting_error("id",batch.platform)!="" || !fits(batch.origin,40,"$WORD-")
+        || !one(batch.source,LOG_SOURCES) || !one(batch.level,"error warning")
+        || (batch.source=="text" && batch.level!="error") || !hex_id(batch.batch_id)
+        || batch.count<1 || batch.count>LOG_MAX_COUNT { return .None }
+    if seen.contains("location") && !log_location(batch.source,batch.location) { return .None }
+    let words = batch.template
+    if seen.contains("template") && (words=="" || words.len()>200 || log_scrub(words)!=words) { return .None }
+    .Some(move batch)
+}

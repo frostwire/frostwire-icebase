@@ -20,7 +20,9 @@ CASE ?= transport java stacks combinations groups cli dropped rollback busy hear
 	arguments changes listing short_bearer long_bearer copies \
 	live charts settlement assets signin remember filters actions escaping disabled misconfigured unavailable
 # Icebase's own behaviour, against the built program: tests/NAME.py. E2E=install runs only that.
-E2E ?= maps android addresses ingestion compare mcp_limits dashboard settings setup_guide server restart run support install
+# Blood discovers tests/log_contract.blood and tests/log_parse.blood automatically.
+LOG_E2E := $(patsubst tests/%.py,%,$(wildcard tests/watch.py tests/log_ingest.py tests/log_views.py))
+E2E ?= maps android addresses ingestion compare mcp_limits dashboard settings setup_guide server restart run support install $(LOG_E2E)
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Build and run
