@@ -26,8 +26,8 @@ a failed insert returns 503. A restart clears live state.
 
 ## Choosing an application
 
-Send the registered id in `platform` on both endpoints. The no-file id is
-`app`. A new id requires a settings change and restart. Use `product` for
+Send the registered id in `platform` on both endpoints. The fallback id is
+`app`. Add an id in Settings to use it immediately. Use `product` for
 that same id when filtering issues or requesting metrics. The server,
 desktop and Android kinds use the [JVM fields](PARITY.md#desktop-and-android).
 Native uses the [CLI fields](PARITY.md#cli). The inventory describes the
@@ -126,7 +126,8 @@ the first request.
 Queries, cookie headers and URL-encoded bodies each allow 8 KiB, 64 fields,
 128 bytes per name and 1,024 per value. Duplicate keys are rejected, except in
 cookies: other sites of the same domain set those, so the first one counts and
-oversized ones are skipped.
+oversized ones are skipped. Settings POST bodies allow 64 KiB, 2,048 bytes per
+value and 4,096 for the extra fields list. Each setting still has its own limit.
 
 The inbox shows 100 issues per page in stable order, newest first.
 The picker lists up to 1,024 builds per product. Dashboard and MCP share

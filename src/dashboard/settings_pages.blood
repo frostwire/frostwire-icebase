@@ -90,14 +90,14 @@ fn apps_view(csrf: str) -> str needs { Settings, Native } {
         let last = field(row,"last").as_str() ?? "Never"
         let state = if paused(id) { " · Paused" } else { "" }
         out.push("<section class=\"panel\"><h3>${html(product_name(id))}$state</h3>
-            <p><code>$id</code> · ${app_kind(id)} · Last report  ${html(last)}</p>
+            <p><code>$id</code> · ${app_kind(id)} · Last report · ${html(last)}</p>
             <div class=\"actions\"><a href=\"/setup?app=$id\">Setup</a>")
         if managed(id) {
             let action = if paused(id) { "resume" } else { "pause" }
             let label = if paused(id) { "Resume" } else { "Pause" }
             out.push("<a href=\"/settings?view=edit&amp;app=$id\">Edit</a>${setting_form(action,csrf)}${hidden_input("id",id)}
                 <button>$label</button></form></div>
-                <details><summary>Remove</summary><p>Reports are kept. Add this id again to see them.</p>
+                <details><summary>Remove</summary><p>Reports are kept under the server retention rule. Add this id again to see them.</p>
                 ${setting_form("remove",csrf)}${hidden_input("id",id)}<label>Type $id to confirm<input name=\"confirm\" required></label>
                 <button class=\"delete-button\">Remove app</button></form></details>")
         } else if one(id,Settings.get("","file_ids","")) {
@@ -109,9 +109,9 @@ fn apps_view(csrf: str) -> str needs { Settings, Native } {
 }
 
 fn server_view(csrf: str) -> str needs { Settings, std.sys.Env } {
-    let out = "<h2>Server</h2><section class=\"panel\"><h3>Site name</h3>"
+    let out = "<h2>Server</h2><section class=\"panel\">"
     let note = "Read only. Change it in icebase.toml and restart."
-    if locked("site") { out.push("<p>${html(site())}</p><p>$note</p>") }
+    if locked("site") { out.push("<h3>Site name</h3><p>${html(site())}</p><p>$note</p>") }
     else { out.push("${setting_form("site",csrf)}${text_input("Site name","site",site())}<button>Save name</button></form>") }
     let days = Settings.get("","retention_days","0")
     out.push("</section><section class=\"panel\"><h3>Keep reports</h3><p>Zero keeps all reports. A limit permanently deletes older reports across all apps, including removed apps.</p>")

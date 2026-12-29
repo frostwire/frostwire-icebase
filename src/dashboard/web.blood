@@ -47,7 +47,7 @@ fn decode_form(raw: str) -> Option<str> {
 
 // Reject duplicate fields and malformed encodings before dispatch. Cookies can
 // come from any site of the same domain: skip what we cannot use, keep the first.
-fn parameters(raw: str, cookies: bool, large: bool) -> std.json.Value {
+priv fn parameters(raw: str, cookies: bool, large: bool) -> std.json.Value {
     let keys = std.buf.new<str>()
     let values = std.buf.new<std.json.Value>()
     if raw.len() > (if large { 65536u64 } else { 8192u64 }) { return .Null }

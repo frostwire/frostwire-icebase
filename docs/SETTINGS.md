@@ -1,9 +1,48 @@
 # Application settings
 
-With no file, Icebase accepts one Java application called **Application** with
-id `app`. Send that id as `platform` on reports and heartbeats. Use it as
-`product` in MCP and dashboard queries. For more applications, start with
-[the server and Swing example](../examples/java.toml).
+## Dashboard
+
+Sign in at `/admin` and open **Settings → Apps → Add app**. Choose the kind,
+name and packages. Pick a stable id, such as `ledger`. Use **More** for optional
+rules. For extra fields, enter one per line, for example
+`queue_depth int:500 Queue depth`. Leave optional boxes blank for defaults.
+
+Choose **Add app** to see the server address and id. Use the id as `platform`
+on reports and heartbeats and as `product` in MCP and dashboard queries.
+You can return to that page with **Setup** beside the app.
+
+Changes apply immediately. Editing packages or grouping affects future
+reports. **Pause** accepts valid reports and heartbeats without recording
+them. **Resume** starts recording again. To remove an app, type its id.
+Icebase hides its issues and keeps its reports under the same retention
+rule. Add that id again to see them.
+
+File apps come first, are read only and win on a matching id. The saved
+dashboard entry returns if you take that id out of the file and restart.
+Both sources share the same rules and limits of 16 apps and 65,536 bytes
+for file text and dashboard app sections. With no registered apps, Icebase accepts one
+Java application called **Application** with id `app`. Add that id first
+if you want to keep using it alongside other apps.
+
+**Settings → Server** lets you name the site and choose how long to keep
+reports. Zero keeps everything and is the default. Review the count before
+applying a limit. Icebase deletes older reports on the
+next request and checks again after an hour. This includes removed apps. Empty issues
+disappear. Release metrics are separate. Back up before enabling deletion.
+
+New `icebase run` folders let you change your password here with the current
+one. This ends other sign-ins. Making an MCP token revokes the previous one.
+Copy the new token immediately. Icebase only saves its hash. Settings from
+the environment or a file are read only. See [Installation](INSTALL.md)
+for changing those credentials.
+
+Icebase saves dashboard entries in `dashboard_apps` and `server_settings`
+in `icebase.sqlite3`. Each change adds a time and action to `settings_audit`.
+The pages show the last 30 changes. Protect backups like the original database.
+
+## File settings
+
+Start with [the server and Swing example](../examples/java.toml).
 
 ```toml
 site = "Paper Kite"
@@ -24,8 +63,8 @@ pass its path to both commands. A missing explicit file is an error.
 ./icebase serve --config examples/java.toml
 ```
 
-The check exits zero on success without opening a database or listening.
-Restart to apply changes. Keep secrets in the [environment](INGESTION.md).
+The check validates the file alone without opening a database or listening.
+Restart to apply file changes. Keep secrets in the [environment](INGESTION.md).
 Never put passwords, hashes, tokens or keys in TOML.
 
 ## File format
@@ -35,7 +74,7 @@ Use one assignment per line, blank lines and whole-line `#` comments.
 Strings are nonblank, double quoted, with `\"` and `\\` for quotes and
 backslashes. Write Unicode directly. No controls, arrays or multiline values.
 All sizes below are bytes. Put server keys first, then up to 16 `[[app]]`
-sections. Start each with a unique `id`. No sections means the default app.
+sections. Start each with a unique `id`. Dashboard apps follow these sections.
 The first app opens by default and is the default for MCP release metrics.
 Unknown keys, duplicate assignments and invalid values stop startup.
 
@@ -44,6 +83,7 @@ Unknown keys, duplicate assignments and invalid values stop startup.
 | Key | Type and limit | Default | Example |
 |---|---|---|---|
 | `site` | string 80, page heading | Icebase | `"Paper Kite"` |
+| `retention_days` | integer 0–36500. A positive value permanently deletes older reports starting on the first request after restart | 0 | `0` |
 | `port` | integer 1–65535, overridden by `ICEBASE_PORT` | 8787 | `8788` |
 
 Most servers need no more. The rest is [below](#special-cases).

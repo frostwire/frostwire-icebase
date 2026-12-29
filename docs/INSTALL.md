@@ -77,8 +77,10 @@ The first start makes the folder `icebase-data` in the current one, and prints t
 and the MCP token. You see each only once. The next start uses the same folder and keeps your reports.
 Name another one with `icebase run FOLDER`. Ctrl+C stops the server.
 
-* `icebase.env` holds the password verifier, the digest of the token and the heartbeat key. Delete it
-  to get new ones.
+* New folders keep the heartbeat key in `icebase.env` and the password and token hashes in
+  `icebase.sqlite3`. Change them in **Settings → Server**. Older folders keep the hashes in
+  `icebase.env` and show them as read only. To reset all three, stop the server, delete
+  `icebase.env` and start again. This also changes the heartbeat key.
 * `icebase.toml` is yours to add. It holds [settings](SETTINGS.md), such as your applications.
 * The databases are `icebase.sqlite3` and `release-metrics.sqlite3`. To back them up, stop the server
   and copy the folder.
@@ -176,6 +178,12 @@ Send [JSON reports and heartbeats](INGESTION.md) using your app id in
 202 and 200 respectively.
 
 ## Change settings or credentials
+
+Sign in at `/admin` and open [Settings](SETTINGS.md) to register an app without
+a restart. **Server** controls the site name and report retention. Keep the default
+of zero unless you want older reports permanently deleted. Back up first.
+The installed service takes credentials from its environment. Use the commands
+below to change them.
 
 ```sh
 icebase check-config --config /etc/icebase/icebase.toml && systemctl restart icebase

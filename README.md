@@ -59,6 +59,10 @@ The first start prints the address of the dashboard, the user `admin`, a passwor
 Everything stays in the folder `icebase-data`. To build it yourself, get [Blood 0.0.25](docs/INGESTION.md)
 and use `make fetch` and `make run`.
 
+Open **Settings → Apps** on the dashboard to add an application without restarting.
+Use its id for `ICEBASE_APP`. With no apps configured, the default id is `app`.
+[Settings](docs/SETTINGS.md) also lets you pause reports or set a retention limit.
+
 Then add [the library](docs/JAVA.md) to an app and point it at the server:
 
 ```sh

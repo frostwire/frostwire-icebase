@@ -71,9 +71,9 @@ certificate is left to the tools that are there, with the command to run.
 
 ## What becomes a setting
 
-[One TOML file](SETTINGS.md) registers applications and their reporting rules.
-The server reads it before listening. A read-only Blood service supplies the same settings
-to validation, grouping, the dashboard and MCP. With no file there is one Java app,
+[The dashboard and TOML file](SETTINGS.md) register applications and their reporting rules.
+The server reads the file before listening. Dashboard changes update a shared Blood service
+for validation, grouping, the dashboard and MCP after the database commit. With no entries there is one Java app,
 `app`. The [Java example](../examples/java.toml) registers a server and a Swing application.
 
 The wire field `platform` and the SQLite column of that name hold the application id.

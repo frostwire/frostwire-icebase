@@ -37,6 +37,7 @@ def exercise(folder, log, server, port, password, token, issues):
                     dict(name="x\nbad"), dict(fields="bad int:-1 Invalid"), dict(unknown="x")]:
             change(c, "add", 400, **(app | bad))
         change(c, "add", 413, id="x", name="x"*65537)
+        assert "Packages" in visit(c, "/settings?view=add")
         change(c, "add", **app)
         assert c.headers["Location"] == "/setup?app=paper"
         assert f":{port}" in visit(c, "/setup?app=paper")
@@ -86,6 +87,17 @@ def exercise(folder, log, server, port, password, token, issues):
         change(c, "retention_days", retention_days=1, confirm=1)
         visit(c)
         assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(0,)]
+        change(c, "retention_days", retention_days=0)
+        # Only the older occurrence expires. The issue and its unread report survive.
+        c.post(report)
+        c.sql("UPDATE reports SET received_at='2000-01-01T00:00:00Z' WHERE platform='paper'")
+        c.sql("UPDATE issues SET viewed_count=1 WHERE fingerprint IN (SELECT issue_fingerprint FROM reports WHERE platform='paper')")
+        c.post(report)
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(2,)]
+        change(c, "retention_days", retention_days=1, confirm=1)
+        visit(c)
+        assert c.sql("SELECT occurrence_count,viewed_count,first_seen_at=received_at "
+                     "FROM issues JOIN reports ON fingerprint=issue_fingerprint WHERE platform='paper'") == [(1, 0, 1)]
         change(c, "retention_days", retention_days=0)
         for i in range(15):
             change(c, "add", id=f"a{i}")
