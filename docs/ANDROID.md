@@ -59,6 +59,10 @@ delivered cannot be recalled. Include any additional fields in your notice.
   and build use `0` when unknown. An upgrade never substitutes its own
   release for a previous one. History can be incomplete. There is no
   recovery of events preceding the first consenting startup.
+* A Java crash before installation can be lost. Android's Java crash record
+  has no link to a saved report. Files have no process ID and may already
+  have been sent or removed. To avoid duplicates we skip Java crash records
+  in exit history, even if the queue is empty.
 * An ANR becomes one strictmode stall with a fixed label from
   `input`, `broadcast`, `service`, `foreground_service`, `content_provider`
   or `other`. Only Java frames of the main thread are read, at most 64
@@ -71,6 +75,7 @@ delivered cannot be recalled. Include any additional fields in your notice.
   scheduling gaps reset the timer. This can miss stalls during slow I/O.
 * Native crashes, low memory, excessive resource use, initialization failure
   and foreground service timeouts each send one `process_exit` with importance.
+  We skip routine low-memory reclaims of cached or gone processes.
   From API 31 the adapter reads up to 1 MiB of the native tombstone and sends
   up to 64 frames of the crashing thread. Only library basenames, symbols,
   build IDs and relative offsets leave the phone. A missing or broken trace

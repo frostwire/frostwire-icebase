@@ -33,7 +33,10 @@ final class Exits {
                 case ApplicationExitInfo.REASON_CRASH_NATIVE:
                     event="native";
                     break;
-                case ApplicationExitInfo.REASON_LOW_MEMORY: event="low_memory"; break;
+                case ApplicationExitInfo.REASON_LOW_MEMORY:
+                    if (importance.equals("cached") || importance.equals("gone")) continue;
+                    event="low_memory";
+                    break;
                 case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: event="excessive_resource"; break;
                 case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: event="initialization"; break;
                 default:

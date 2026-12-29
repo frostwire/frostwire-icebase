@@ -53,10 +53,19 @@ public class ExitTest {
                     .setDescription("Input dispatching timed out private")
                     .setTraceInputStream(new ByteArrayInputStream(kind==ApplicationExitInfo.REASON_CRASH_NATIVE ? nativeTrace : trace.getBytes())).build());
         }
+        for (int importance : new int[]{400,1000}) {
+            Shadows.shadowOf(app.getSystemService(ActivityManager.class)).addApplicationExitInfo(
+                ApplicationExitInfoBuilder.newBuilder().setPid(12).setProcessName(Application.getProcessName())
+                    .setTimestamp(time+importance).setReason(ApplicationExitInfo.REASON_LOW_MEMORY)
+                    .setImportance(importance).build());
+        }
         start(app);
         for (int i=0;i<200 && rows(root).split("\n").length<5;i++) Thread.sleep(10);
         Icebase.stop();
         String data=rows(root);
+        assertTrue(data,data.contains("\"reason\":\"low_memory\",\"importance\":\"foreground\""));
+        assertFalse(data,data.contains("\"importance\":\"cached\""));
+        assertFalse(data,data.contains("\"importance\":\"gone\""));
         assertEquals(data,5,data.split("\n").length);
         assertTrue(data,data.contains("\"violation_class\":\"input\""));
         assertTrue(data,data.contains("demo.Ui"));

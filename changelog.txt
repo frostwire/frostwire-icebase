@@ -1,5 +1,6 @@
 UNRELEASED
 
+  - Android skips routine low-memory exits of cached or gone processes.
   - Upload private R8 maps on Linux or macOS to read Android stacks and group crashes by the original code.
   - Paused apps refuse map uploads. Pausing or removing an app or changing its kind or build rule stops an unfinished upload.
   - Maps restore exception names and keep system frames and unrenamed methods together across builds.
