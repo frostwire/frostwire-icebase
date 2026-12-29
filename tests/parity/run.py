@@ -4,6 +4,7 @@
 import argparse
 import base64
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import re
@@ -99,7 +100,11 @@ def server(args, keys, case):
                     time.sleep(.025)
             else:
                 raise RuntimeError(f'server exited during startup ({proc.returncode})')
-            yield client
+            client.connection = http.client.HTTPConnection(HOST, port, timeout=8)
+            try:
+                yield client
+            finally:
+                client.connection.close()
             if proc.poll() is not None:
                 raise RuntimeError('server exited during case')
         finally:

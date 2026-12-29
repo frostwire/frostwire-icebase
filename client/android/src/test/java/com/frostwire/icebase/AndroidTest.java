@@ -65,6 +65,19 @@ class AndroidTest {
         return field(16,join(field(2,field(4,frame)),bytes(8,id)));
     }
 
+    @Test void apkLibraries() {
+        for (String file : List.of("/data/split_config.arm64_v8a.apk!libdemo.so","bad name","")) {
+            var frames=Tombstone.read(new ByteArrayInputStream(join(bytes(48,7),thread(7,file))));
+            assertEquals(1,frames.size());
+            assertEquals(file.contains("!") ? "libdemo.so" : "unknown",frames.get(0).library);
+        }
+    }
+
+    @Test void completeThreadBeforeReadLimit() {
+        byte[] data=join(bytes(48,7),thread(7,"libdemo.so"),bytes(58,128,128,64),new byte[1024*1024]);
+        assertEquals(1,Tombstone.read(new ByteArrayInputStream(data)).size());
+    }
+
     @Test void nativeFrames() throws Exception {
         byte[] data = join(thread(2,"private.so"),thread(7,"/data/app/libdemo.so"),bytes(48,7));
         String json=Tombstone.json(new ByteArrayInputStream(data)).toString();

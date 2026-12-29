@@ -35,10 +35,15 @@ final class Tombstone {
             // Resolve the tid before decoding any thread. Map entries can come first.
             Proto root = new Proto(bytes,0,n);
             long tid=0;
-            while (root.more()) {
-                int tag=root.tag();
-                if (tag==48) tid=root.integer();
-                else root.skip(tag);
+            try {
+                while (root.more()) {
+                    int tag=root.tag();
+                    if (tag==48) tid=root.integer();
+                    else root.skip(tag);
+                }
+            } catch (EOFException truncated) {
+                // At the read limit, retry only complete entries before the cut.
+                if (n<bytes.length) throw truncated;
             }
             if (tid<=0 || tid>Integer.MAX_VALUE) return Collections.emptyList();
             root.pos=0;
@@ -74,13 +79,14 @@ final class Tombstone {
                     else if (k==34) f.function=frame.string(200);
                     else if (k==50) {
                         String file=frame.string(1024);
-                        f.library=file.substring(file.lastIndexOf('/')+1);
+                        f.library=file.substring(Math.max(file.lastIndexOf('/'),file.lastIndexOf('!'))+1);
                     } else if (k==66) f.build=frame.string(128);
                     else frame.skip(k);
                 }
                 if (!f.function.matches("[A-Za-z0-9_$.:<>,~ *()&+\\[\\]-]{1,200}")) f.function="";
                 if (!f.build.matches("[0-9a-fA-F]{1,128}")) f.build="";
-                if (f.library.matches("[A-Za-z0-9_+.-]{1,128}")) frames.add(f);
+                if (!f.library.matches("[A-Za-z0-9_+.-]{1,128}")) f.library="unknown";
+                frames.add(f);
             } else thread.skip(tag);
         }
         return frames;
@@ -95,7 +101,8 @@ final class Tombstone {
 
         long integer() throws IOException {
             long n=0;
-            for (int shift=0;shift<=63 && more();shift+=7) {
+            for (int shift=0;shift<=63;shift+=7) {
+                if (!more()) throw new EOFException();
                 int b=bytes[pos++]&255;
                 if (shift==63 && b>1) throw new IOException();
                 n|=(long)(b&127)<<shift;
@@ -111,7 +118,8 @@ final class Tombstone {
         }
 
         void advance(long size) throws IOException {
-            if (size<0 || size>end-pos) throw new IOException();
+            if (size<0) throw new IOException();
+            if (size>end-pos) throw new EOFException();
             pos+=(int)size;
         }
 

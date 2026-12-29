@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 import zlib
-from contextlib import closing
+from contextlib import closing, nullcontext
 from http.cookies import SimpleCookie
 from urllib.parse import urlencode
 
@@ -56,6 +56,7 @@ class Client:
         self.reports = data / 'icebase.sqlite3'
         self.metrics = data / 'release-metrics.sqlite3'
         self.cookies = {}
+        self.connection = None
         self.requests = self.saved = 0
         self.forbidden = {HOST, AGENT, UNKNOWN, 'report_nonce', 'session_id', password, token}
 
@@ -89,7 +90,8 @@ class Client:
             fields['Content-Type'] = media
         if body is not None and not isinstance(body, bytes):
             body = wire(body)
-        with closing(http.client.HTTPConnection(HOST, self.port, timeout=8)) as conn:
+        connection = nullcontext(self.connection) if self.connection else closing(http.client.HTTPConnection(HOST, self.port, timeout=8))
+        with connection as conn:
             if chunked:
                 body = iter([body])
             conn.request(method, path, body, fields, encode_chunked=chunked)
