@@ -102,6 +102,12 @@ static int map_record(struct incoming_map *m) {
         sqlite3_step(q)==SQLITE_DONE && !sqlite3_reset(q);
 }
 
+static int map_queries(sqlite3 *symbols,sqlite3_stmt **classes,sqlite3_stmt **lookup) {
+    return !sqlite3_prepare_v2(symbols,"SELECT owner FROM classes WHERE c=?",-1,classes,NULL) &&
+        !sqlite3_prepare_v2(symbols,"SELECT lo,hi,a,b,mode,owner,name,synth FROM frames "
+            "WHERE c=? AND m=? ORDER BY n LIMIT 4097",-1,lookup,NULL);
+}
+
 static int map_install(struct incoming_map *m) {
     unsigned char sum[32];
     char hex[65];
@@ -115,14 +121,28 @@ static int map_install(struct incoming_map *m) {
     if (!saved || sqlite3_exec(m->sql,"COMMIT",NULL,NULL,NULL)) return 503;
     if (!link(m->path,m->dest)) return 201;
     if (errno!=EEXIST) return 503;
+    struct stat st;
+    if (lstat(m->dest,&st) || !S_ISREG(st.st_mode)) return 503;
     sqlite3 *old=NULL;
-    sqlite3_stmt *q=NULL;
-    int same=!sqlite3_open_v2(m->dest,&old,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOFOLLOW,NULL) &&
-        !sqlite3_prepare_v2(old,"SELECT digest FROM meta",-1,&q,NULL) && sqlite3_step(q)==SQLITE_ROW &&
-        sqlite3_column_bytes(q,0)==64 && !memcmp(sqlite3_column_text(q,0),hex,64);
+    sqlite3_stmt *q=NULL,*classes=NULL,*lookup=NULL;
+    int usable=!sqlite3_open_v2(m->dest,&old,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOFOLLOW,NULL) &&
+        map_queries(old,&classes,&lookup);
+    int status=503;
+    if (usable && !sqlite3_prepare_v2(old,"SELECT digest FROM meta",-1,&q,NULL) &&
+        sqlite3_step(q)==SQLITE_ROW) {
+        const unsigned char *digest=sqlite3_column_text(q,0);
+        status=digest && sqlite3_column_bytes(q,0)==64 && !memcmp(digest,hex,64)?201:409;
+    }
+    int rc=sqlite3_errcode(old);
     sqlite3_finalize(q);
+    sqlite3_finalize(classes);
+    sqlite3_finalize(lookup);
     sqlite3_close(old);
-    return same?201:409;
+    // Replace obsolete or damaged indexes atomically. Keep a working map
+    // on conflicts and on transient errors such as SQLITE_BUSY.
+    if (!usable && (rc==SQLITE_ERROR || rc==SQLITE_NOTADB || rc==SQLITE_CORRUPT))
+        return rename(m->path,m->dest)?503:201;
+    return status;
 }
 
 int icebase_chunk(const char *dir,const char *app,int offset,const unsigned char *data,size_t n) {

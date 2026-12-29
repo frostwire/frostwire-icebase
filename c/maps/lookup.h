@@ -14,9 +14,7 @@ int icebase_map_open(const char *dir,const char *app,const char *build,const cha
     char path[4096];
     if (map_path(path,dir,app,build,id) &&
         !sqlite3_open_v2(path,&symbols,SQLITE_OPEN_READONLY|SQLITE_OPEN_NOFOLLOW,NULL) &&
-        !sqlite3_prepare_v2(symbols,"SELECT owner FROM classes WHERE c=?",-1,&classes,NULL) &&
-        !sqlite3_prepare_v2(symbols,"SELECT lo,hi,a,b,mode,owner,name,synth FROM frames "
-            "WHERE c=? AND m=? ORDER BY n LIMIT 4097",-1,&lookup,NULL)) return 1;
+        map_queries(symbols,&classes,&lookup)) return 1;
     icebase_map_close();
     return 0;
 }

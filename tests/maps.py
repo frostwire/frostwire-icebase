@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -135,6 +136,22 @@ def check(c, src, dest, env, target):
     subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
     send(raw,201)
     send(changed(raw.index(b"draw"),b"edit"),409)
+    key = sha(("android|42|"+ident.removeprefix("r8-map-id-")).encode()).hex()
+    installed = c.data / f"map-{key}.sqlite3"
+    assert installed.is_file()
+    # An old index can still carry the right digest but lack the class table.
+    db = sqlite3.connect(installed)
+    try:
+        db.execute("DROP TABLE classes")
+        db.commit()
+    finally:
+        db.close()
+    for damage in [False, True]:
+        if damage:
+            installed.write_bytes(b"broken")
+        assert post(c,ident,stack)[1]["unresolved"]
+        send(raw,201)
+        equal(post(c,ident,stack)[1]["stack_frames"][0],frame("demo.Paint","draw",22))
     contains(c.tool("get_issue", fingerprint=before),"a.b","[unresolved]")
     fp, result = post(c,ident,stack,[frame("a","b",10)])
     expected = [frame("demo.Paint","draw",22),frame("demo.Window","refresh",50)]

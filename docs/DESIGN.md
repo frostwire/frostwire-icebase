@@ -240,8 +240,9 @@ The server checks each [upload chunk](INGESTION.md#android-reports-and-maps)
 and builds its own SQLite index in a private temporary file, using the
 existing SQLite library. It never opens a supplied database. A hard link
 installs the completed file under a digest of app, build and full ID
-without overwriting a previous upload. The same digest of file contents
-can be uploaded again. The index trades disk space for bounded packing
+without overwriting a working index. Repeating the upload replaces a
+damaged or outdated index that cannot prepare the lookup queries.
+The index trades disk space for bounded packing
 memory and incremental work in the single server thread.
 
 The index keeps class names even for classes with no methods. Icebase

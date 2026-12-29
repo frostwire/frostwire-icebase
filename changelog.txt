@@ -2,6 +2,7 @@ UNRELEASED
 
   - Upload private R8 maps on Linux or macOS to read Android stacks and group crashes by the original code.
   - Maps restore exception names, keep system frames together across builds and accept R8 outlines.
+  - Uploading a map again repairs an unreadable or outdated index.
   - Map uploads tell you when to check server storage.
   - Android exits show the reason, importance and native crash frames even for libraries inside an APK or a complete thread before the trace size limit. Older servers still get a crash report.
 
