@@ -22,8 +22,10 @@ you own. Your users' data goes to you and nobody else.
   pool, a deadlock: you get the stack that is holding things up.
 - **Releases, compared.** How many sessions run each version right now, and how many of them are
   free of crashes and freezes.
-- **Privacy.** Reports omit user names, device IDs and IP addresses. Session numbers last one run.
-  For a missing class, the app may send the full error message as the class name if it fits the class name format and has at most 200 characters. It sends no other error messages.
+- **Nothing to leak.** Reports have no user, no device id, no address and no exception message, with
+  one exception: when Java can't find a class, the message is its name, and that is sent
+  ([the exact rule](docs/JAVA.md#tell-users-and-provide-a-switch)). Sessions are random numbers that
+  end with the run. What was never collected can't be sold, stolen or subpoenaed.
 - **Your coding agent can read it.** A built-in MCP server lets it look up an issue, read the stack
   and close the issue once it is fixed.
 - **One small program.** About 3 MB, with SQLite inside. No PHP, no Redis, no cloud account, no

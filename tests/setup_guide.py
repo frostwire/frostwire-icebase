@@ -49,7 +49,7 @@ def check_again(c, path, page):
 
 privacy = next(line[2:] for line in Path("docs/JAVA.md").read_text().splitlines()
                if line.startswith("> For a missing class"))
-for notice in ("README.md", "docs/ANDROID.md", "docs/DESIGN.md"):
+for notice in ("docs/ANDROID.md", "docs/DESIGN.md"):
     assert privacy in Path(notice).read_text(), notice
 assert OUTPUT.read_text() == generated(), "Refresh the guide with python3 tools/guide.py"
 with server(Namespace(target="command", command=["./icebase"]), credentials(), "guide") as c:
