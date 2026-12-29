@@ -1,0 +1,14 @@
+// Test tools only. Keep both servlet APIs off the web application's class path.
+repositories { mavenCentral() }
+configurations { mavenBin; javax; jakarta }
+dependencies {
+    mavenBin 'org.apache.maven:apache-maven:3.9.9:bin@zip'
+    javax 'org.apache.tomcat.embed:tomcat-embed-core:9.0.83'
+    jakarta 'org.apache.tomcat.embed:tomcat-embed-core:10.1.48'
+}
+tasks.register('tools', Copy) {
+    into layout.buildDirectory
+    from { zipTree(configurations.mavenBin.singleFile) }
+    into('javax') { from configurations.javax }
+    into('jakarta') { from configurations.jakarta }
+}

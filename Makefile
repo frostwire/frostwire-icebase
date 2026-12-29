@@ -1,7 +1,7 @@
 # Makefile of Icebase. `make` lists the targets. `make gates` is what CI runs, and every CI step is
 # one of these targets, so nobody has to remember the long compiler lines.
 .PHONY: help build run check lint test parity e2e gates fetch version linux linux-x86_64 linux-aarch64 macos macos-arm64 macos-x86_64 windows \
-	client client-test client-smoke client-publish release release-test
+	examples client client-test client-smoke client-publish release release-test
 
 default: help
 
@@ -110,6 +110,10 @@ windows: version ## The program for Windows on x86_64 (on Windows, with Visual S
 # ----------------------------------------------------------------------------------------------------------------------
 # Java library
 # ----------------------------------------------------------------------------------------------------------------------
+
+examples: build ## Build and run Java setup projects (OFFLINE=1 after the first run)
+	cd client && $(GRADLE) $(if $(filter 1,$(OFFLINE)),--offline) :publishClientPublicationToFolderRepository
+	python3 tests/examples.py
 
 client: ## The Java library, as a Maven repository in client/build/repo
 	cd client && $(GRADLE) publishClientPublicationToFolderRepository

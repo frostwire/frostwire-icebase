@@ -1,0 +1,15 @@
+# With examples/java.toml, choose the settings for your app.
+
+# BEGIN server
+export ICEBASE_URL=http://127.0.0.1:8788
+export ICEBASE_APP=ledger
+# END server
+
+# BEGIN desktop
+export ICEBASE_URL=http://127.0.0.1:8788
+export ICEBASE_APP=canvas
+# END desktop
+
+# BEGIN test
+export ICEBASE_TEST=true
+# END test

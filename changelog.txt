@@ -21,6 +21,7 @@ UNRELEASED
   - Apps shows the most recently inserted report for each app
   - Icebase detects JavaFX freezes even when the toolkit starts later
   - Java can send a test crash with ICEBASE_TEST=true and gives one setup hint for a missing or wrong URL or app id
+  - Try Spring Boot, servlets, Swing, JavaFX and command line programs with make examples
 
 1.2.0 2026-12-28
 

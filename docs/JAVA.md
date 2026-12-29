@@ -1,28 +1,85 @@
 # Icebase for Java
 
-1. Add the library to your Gradle build:
+Add the client jar and set two environment variables. Spring Boot and
+servlet containers start it automatically. In Swing, JavaFX and command
+line programs, put one line first in `main`.
 
-   ```groovy
-   repositories {
-       mavenCentral()
-       maven { url = 'https://dl.frostwire.com/maven'; content { includeGroup 'com.frostwire' } }
-   }
-   dependencies { implementation 'com.frostwire:icebase-client:1.2.0' }
-   ```
-2. Set `ICEBASE_URL=http://127.0.0.1:8787` for a local [server](INSTALL.md).
-   Use HTTPS elsewhere. With the default server set `ICEBASE_APP=app` if
-   your manifest or Spring settings supply another name.
-3. For desktop programs call `com.frostwire.icebase.Icebase.start();` first in `main`.
-   Uncaught failures and Swing and JavaFX freezes now appear on the dashboard.
+```java
+com.frostwire.icebase.Icebase.start();
+```
 
-The jar targets Java 8 and has no runtime dependencies. For Android use [the adapter](ANDROID.md).
-For a web application, follow the server instructions below.
+The jar targets Java 8 and has no runtime dependencies. For Android use
+[the adapter](ANDROID.md). The test setting and JavaFX watcher are in
+this checkout. To try them before release run [the examples](#run-the-examples)
+or run `make client` and replace the repository URL below with the
+`file:` URL of your checkout's `client/build/repo`.
+
+## Add the jar
+
+Both Gradle formats accept the same repository and dependency.
+
+```kotlin
+repositories {
+    mavenCentral()
+    maven {
+        url = uri("https://dl.frostwire.com/maven")
+        content { includeGroup("com.frostwire") }
+    }
+}
+
+dependencies {
+    implementation("com.frostwire:icebase-client:1.2.0")
+}
+```
+
+For Maven, add this entry inside `<repositories>`.
+
+```xml
+<repository>
+  <id>icebase</id>
+  <url>https://dl.frostwire.com/maven</url>
+</repository>
+```
+
+Add this entry inside `<dependencies>`.
+
+```xml
+<dependency>
+  <groupId>com.frostwire</groupId>
+  <artifactId>icebase-client</artifactId>
+  <version>1.2.0</version>
+</dependency>
+```
+
+## Set the destination
+
+Use the origin of your [server](INSTALL.md) and a registered app id.
+Use HTTPS outside loopback. A default server uses `app` on port 8787.
+With [the Java settings file](../examples/java.toml), use this pair
+for Spring Boot or servlets.
+
+```sh
+export ICEBASE_URL=http://127.0.0.1:8788
+export ICEBASE_APP=ledger
+```
+
+For Swing, JavaFX or a Java command line tool, use the desktop entry.
+
+```sh
+export ICEBASE_URL=http://127.0.0.1:8788
+export ICEBASE_APP=canvas
+```
 
 ## Check the connection
 
-Set `ICEBASE_URL` to your Icebase origin and `ICEBASE_APP` to the registered
-id. For one launch set `ICEBASE_TEST=true`. Look for **IcebaseTestCrash**
-on the dashboard, then remove the test setting. Nothing is thrown.
+Enable the test for one launch.
+
+```sh
+export ICEBASE_TEST=true
+```
+
+Look for **IcebaseTestCrash** on the dashboard, then remove the test
+setting. Nothing is thrown.
 Each enabled installation queues one ordinary crash with
 `exception_class = "IcebaseTestCrash"` and an empty stack, even with a tag.
 A setup page can match that class and the app id. It creates an issue
@@ -52,23 +109,11 @@ For JavaFX the event is `javafx.application.Platform.runLater` and
 
 ### First run
 
-1. Add the Gradle dependency above. Use the same
-   jar for plain servlets, Spring Boot and the agent. Leave your container's
-   existing servlet API in place.
-2. Register the application on Icebase with `kind = "server"`. With no
-   settings file the default id `app` already has this kind. Set the
-   server's presence key as described in [Installation](INSTALL.md).
-3. Set `ICEBASE_URL` to your Icebase origin and `ICEBASE_APP` to the
-   registered id. Set `ICEBASE_VERSION`, `ICEBASE_BUILD` and
-   `ICEBASE_PACKAGES` for useful release labels and application frames.
-   Set the same packages in Icebase's application settings.
-4. For the first run set `ICEBASE_PREVIEW=true`. In a local test handler
-   throw `new IllegalStateException()` and call it once. Expect one
-   `crash` on standard error. To try the watcher, set
-   `ICEBASE_STUCK_SECONDS=1` and have a synchronous test handler wait
-   on a latch. Release it when you see `stuck_request`. Remove the test
-   handlers and test overrides. Restart without preview and check the
-   dashboard after a minute of traffic.
+Register the application with `kind = "server"`. The default id `app`
+already has this kind. Set the server's presence key as described in
+[Installation](INSTALL.md). Set `ICEBASE_VERSION`, `ICEBASE_BUILD` and
+`ICEBASE_PACKAGES` for useful release labels and application frames.
+Set the same packages in Icebase's application settings.
 
 ### Plain servlets
 
@@ -207,6 +252,37 @@ over one second, pauses over two minutes and a detected JDWP launch
 suppress this signal. Short system sleep, a debugger attached later and
 CPU starvation can look alike. Time spent delivering reports is excluded.
 Each new kind has its own ten-distinct-reports-per-minute budget.
+
+## Run the examples
+
+The [setup projects](../examples/setup) share their marked snippets with
+this guide. Each directory contains one source tree, a Maven POM and
+two Gradle builds. Keep only the Gradle build file you want when copying
+a project. Use `gradle run` for a program or `gradle war` for a servlet.
+With Maven 3.9.9 use `mvn package` for a WAR. For a program run
+
+```sh
+mvn compile exec:exec -Dexec.executable=java -Dexec.args="-cp %classpath demo.Main"
+```
+
+| Project | What runs |
+|---|---|
+| [Spring Boot](../examples/setup/spring-boot) | A web endpoint on Boot 3.5.6. The test repeats with 4.0.0. |
+| [javax](../examples/setup/servlet/javax) and [jakarta](../examples/setup/servlet/jakarta) | A servlet in a WAR on Tomcat 9 and 10 respectively |
+| [Swing](../examples/setup/swing) | A label on the event dispatch thread |
+| [JavaFX](../examples/setup/javafx) | A callback on the JavaFX Application Thread |
+| [Command line](../examples/setup/cli) | A program that prints a line and exits |
+
+From the checkout run `make fetch` once, then `make examples` with JDK 17
+or later, Python 3.9 or later and a graphical session. It builds the local
+jar, checks each marked region against this guide and runs every build
+against a temporary Icebase server. It checks the saved crash, visits
+each web endpoint and runs a separate JavaFX freeze test.
+
+This is outside `make gates` because it needs a display, builds 21 projects
+and downloads test tools and libraries from Maven Central. The Gradle
+wrapper supplies Gradle. The test keeps Maven and its cache under
+`client/build/setup`. Run `make examples OFFLINE=1` after the first pass.
 
 ## Try it
 
