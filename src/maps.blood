@@ -101,7 +101,11 @@ priv fn mapped_stack(stack: std.json.Value,found: bool,mut unresolved: bool) -> 
             for frame in elements(chain).view_of() {
                 if items.len()<64 { items.push(frame.clone()) }
             }
-        } else if n<0 {
+        } else if n < -1 {
+            // Only the class changed. Keep the reported method and line.
+            let owner=std.text.from_utf8_slice(data.items.slice(0,(-1-n).to_u64())) ?? ""
+            items.push(with_field(f,"class",.Str { value:move owner }))
+        } else if n == -1 {
             items.push(f.clone())
         } else {
             unresolved=true

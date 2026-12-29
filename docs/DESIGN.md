@@ -209,7 +209,9 @@ description or thread names. Validate everything before storage.
 
 Group by SHA-256 of the pipe-separated type, app and reason, ignoring
 importance. For native crashes append up to eight library, build ID and
-relative PC triples in order. Without a build ID include app build as
+relative PC triples in order. Skip frames whose library is `unknown`.
+If none remain, use the same key as a native crash with no frames.
+Without a build ID include app build as
 a fallback. Title by reason, for example “Low memory” or “Native crash in
 libdemo.so at draw”, falling back to the relative PC then the reason.
 Escape labels on display. Retain the importance distribution per issue.
@@ -225,7 +227,9 @@ It drops fields, paths, source files and comments. It retains moved
 owners, synthesized markers, ranges and inline order. It accepts residual
 signature and rewriteFrame annotations but does not infer signatures or
 apply exception-specific rewrites. Outline methods and call sites are
-marked synthesized. Icebase does not adjust the caller position using a
+marked synthesized. Only outline methods carry the extra `outline` flag.
+They remain visible but do not affect the issue key or title.
+Icebase does not adjust the caller position using a
 neighboring frame. The packer counts and skips unknown metadata lines.
 
 The transport format is simpler than a sorted dictionary with delta
@@ -249,7 +253,9 @@ The index keeps class names even for classes with no methods. Icebase
 translates the exception, cause and missing class as well as both stacks
 before grouping. It preserves tags and includes mapped causes and missing
 classes in the issue key. A class absent from an open map passes through
-unchanged, as system classes do. Icebase adds the position
+unchanged, as system classes do. If the class is known but the method
+has no entries, Icebase restores the class and keeps the method and line.
+For methods with entries, Icebase adds the position
 offset to a linear range, keeps constant lines and expands inline chains
 innermost first. It checks at most 4,096 candidates per class and method,
 16 entries per chain and 64 output frames per stack. If the map is missing

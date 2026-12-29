@@ -137,8 +137,11 @@ Serialize uploads. If interrupted, repeat the upload from the start.
 
 The dashboard and MCP show translated stacks and exception names.
 System classes stay as sent. Icebase marks R8 outlines and their call
-sites as synthesized. The pack command counts unknown metadata lines it
-skips. If upload returns 503, check server storage and free space. An unresolved frame keeps
+sites as synthesized. Only the call sites count toward grouping and titles.
+For methods missing from a known class in the map, Icebase restores the
+class name and keeps the method and line as sent.
+The pack command counts unknown metadata lines it skips.
+If upload returns 503, check server storage and free space. An unresolved frame keeps
 its original location. Uploading later only helps future reports. Retain
 the packed files separately from `icebase backup` for restoring a server.
 See [format and limits](DESIGN.md#r8-translation-before-grouping).

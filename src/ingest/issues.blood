@@ -39,6 +39,7 @@ fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
     let own = ""
     let stack = ""
     for f in elements(field(r, "stack_frames")).view_of() {
+        if has(f,"outline") { continue }
         let cls = string(f,"class")
         let place = "|${cls}::${string(f,"method")}"
         // Lines move with every release, and the issue must stay the same one.

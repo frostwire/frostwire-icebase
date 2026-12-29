@@ -63,6 +63,7 @@ fn frame_title(r: std.json.Value, strict: bool) -> str needs { Settings } {
     let wait = ""
     let rank = std.u64.MAX
     for f in elements(field(r, "stack_frames")).view_of() {
+        if has(f,"outline") { continue }
         let cls = string(f, "class")
         let method = string(f, "method")
         if cls == "" || method == "" { continue }

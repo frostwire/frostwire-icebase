@@ -21,6 +21,12 @@ with server(target, credentials(), "android") as c:
     equal(c.report(dict(report, importance="gone", app_build="12")), fp)
     contains(c.tool("get_issue", fingerprint=fp), "Native crash in libdemo.so at draw", "draw<T>&", "foreground 1", "gone 1")
     contains(c.page("?product=android&issue="+fp), "draw&lt;T&gt;&amp;", "gone 1")
+    unknown = dict(frame,library="unknown",function="",build_id="",rel_pc="abc")
+    equal(c.report(dict(body,native_frames=[unknown]*8+[frame])),fp)
+    contains(c.tool("get_issue",fingerprint=fp),"unknown+0xabc")
+    empty = c.report(body)
+    equal(c.report(dict(body,native_frames=[unknown])),empty)
+    equal(c.report(dict(body,app_build="12",native_frames=[dict(unknown,rel_pc="def")])),empty)
     for change in [dict(platform="desktop"), dict(reason="low_memory"), dict(importance="private"),
                    dict(exception_class="A"), dict(stack_frames=[]), dict(native_frames={}),
                    dict(native_frames={"0":frame}), dict(native_frames=[frame]*65)]:

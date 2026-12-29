@@ -18,6 +18,7 @@ fn exit_key(r: std.json.Value) -> str {
     let n = 0u64
     for f in elements(field(r,"native_frames")).view_of() {
         if n==8 { break }
+        if string(f,"library")=="unknown" { continue }
         let build = string(f,"build_id")
         if build=="" { build="build:${string(r,"app_build")}" }
         key.push("|${string(f,"library")}|$build|${string(f,"rel_pc")}")

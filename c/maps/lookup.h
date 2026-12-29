@@ -39,13 +39,13 @@ int icebase_translate(const char *cls,const char *method,int64_t line,char *out,
     sqlite3_stmt *q=lookup;
     int known=icebase_original(cls,out,cap);
     if (known<=0) return known;
-    if (!q || !map_symbol(method,1) || line>2147483647 ||
-        sqlite3_reset(q) || sqlite3_bind_text(q,1,cls,-1,SQLITE_TRANSIENT) ||
+    if (!q || sqlite3_reset(q) ||
+        sqlite3_bind_text(q,1,cls,-1,SQLITE_TRANSIENT) ||
         sqlite3_bind_text(q,2,method,-1,SQLITE_TRANSIENT)) return 0;
     int rc,count=0,depth=0;
     size_t len=0;
     while ((rc=sqlite3_step(q))==SQLITE_ROW) {
-        if (++count>4096) return 0;
+        if (++count>4096 || line>2147483647) return 0;
         int lo=sqlite3_column_int(q,0),hi=sqlite3_column_int(q,1);
         if ((lo || hi) && (line<lo || line>hi)) continue;
         int a=sqlite3_column_int(q,2),b=sqlite3_column_int(q,3);
@@ -58,11 +58,16 @@ int icebase_translate(const char *cls,const char *method,int64_t line,char *out,
         }
         int n=snprintf(out+len,cap-len,"%s{\"class\":\"%s\",\"method\":\"%s\",\"line\":%lld%s}",
             len?",":"[",sqlite3_column_text(q,5),sqlite3_column_text(q,6),(long long)source,
+            sqlite3_column_int(q,7)==MAP_OUTLINE?",\"synthesized\":true,\"outline\":true":
             sqlite3_column_int(q,7)?",\"synthesized\":true":"");
         if (n<0 || (size_t)n>=cap-len) return 0;
         len+=n;
     }
-    if (rc!=SQLITE_DONE || !len || len>=cap) return 0;
+    // R8 can omit unchanged methods with no positions. The owner is
+    // still in out. Reserve -1 for absent classes and 0 for failures.
+    if (rc!=SQLITE_DONE) return 0;
+    if (!count) return -1-known;
+    if (!len || len>=cap) return 0;
     out[len++]=']';
     return (int)len;
 }

@@ -80,17 +80,26 @@ def check(c, src, dest, env, target):
     for line in [b"# "+b"x"*65536,b'    5:3:void bad():2 -> x']:
         mapping(src, body+line+b"\n")
         pack(src,dest,False)
-    future = mapping(src,body+b'''    22:22:void outline():1:1 -> f
+    outlines = body+b'''    22:22:void outline():1:1 -> f
     # {"id":"com.android.tools.r8.outline"}
+    # {"id":"com.android.tools.r8.synthesized"}
     23:23:void caller():2:2 -> g
     # {"id":"com.android.tools.r8.outlineCallsite","positions":{"1":25}}
     # {"id":"unknown"}
     # {"id":"another"}
-''')
+'''
+    future = mapping(src,outlines)
     contains(pack(src,dest),b"skipped 2")
     subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
-    outlined = post(c,future,[frame("a","f",22),frame("a","g",23)])[1]
-    equal(outlined["stack_frames"],[frame("demo.Window","outline",1)|{"synthesized":True},
+    trace = [frame("a","f",22),frame("a","g",23)]
+    issue, outlined = post(c,future,trace)
+    equal(issue,sha(b"crash|android|demo.Failure|demo.Window::caller").hex())
+    contains(c.tool("get_issue",fingerprint=issue),"Failure in Window.caller","Window.outline(")
+    moved = mapping(src,outlines.replace(b"void outline()",b"void demo.Other.outline()"))
+    pack(src,dest,build="43")
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    equal(post(c,moved,trace,app_build="43")[0],issue)
+    equal(outlined["stack_frames"],[frame("demo.Window","outline",1)|{"synthesized":True,"outline":True},
                                     frame("demo.Window","caller",2)|{"synthesized":True}])
     mapping(src,body)
     pack(src,dest)
@@ -177,12 +186,19 @@ def check(c, src, dest, env, target):
     second, _ = post(c,other,mixed,app_build="43")
     equal(first,second)
     equal(resolved,dict(stack_frames=expected+[system]))
-    assert post(c,ident,[frame("a","unknown",1)])[1]["unresolved"]
+    equal(post(c,ident,[frame("a","unknown",1)])[1],
+          dict(stack_frames=[frame("demo.Window","unknown",1)]))
+    native = [frame("a","is_valid",-2)]
+    one, translated = post(c,ident,native)
+    equal(translated,dict(stack_frames=[frame("demo.Window","is_valid",-2)]))
+    equal(post(c,other,native,app_build="43")[0],one)
 
     # Class-only entries have no methods to recover the name from.
     named = mapping(src,body+b"demo.Broken -> b:\ndemo.Cause -> c:\ndemo.Absent -> x.y:\n")
     pack(src,dest)
     subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    equal(post(c,named,[frame("b","nativeCall",-2)])[1],
+          dict(stack_frames=[frame("demo.Broken","nativeCall",-2)]))
     issue, names = post(c,named,stack,[system],exception_class="dev:b",cause_class="c")
     assert post(c,named,stack,[system],exception_class="dev:c",cause_class="c")[0]!=issue
     equal(issue,sha(b"crash|android|dev:demo.Broken|demo.Paint::draw|demo.Window::refresh|cause_class=demo.Cause").hex())

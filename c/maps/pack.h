@@ -37,6 +37,9 @@ static int map_num(const char *s,int *out) {
     return 1;
 }
 
+// The final method field distinguishes outlines from other synthetic frames.
+enum { MAP_SYNTHETIC=1, MAP_OUTLINE=2 };
+
 struct packer {
     unsigned char h[MAP_HEAD];
     unsigned count;
@@ -73,9 +76,11 @@ static int map_comment(struct packer *p,const char *s) {
         p->header=1;
     } else if (*s=='{') {
         if (!strcmp(s,"{\"id\":\"com.android.tools.r8.mapping\",\"version\":\"2.2\"}")) p->format=1;
-        else if (!strcmp(s,"{\"id\":\"com.android.tools.r8.synthesized\"}")) p->synthetic=1;
-        else if (!strcmp(s,"{\"id\":\"com.android.tools.r8.outline\"}") ||
-                 map_prefix(s,"{\"id\":\"com.android.tools.r8.outlineCallsite\",")) p->synthetic=1;
+        else if (!strcmp(s,"{\"id\":\"com.android.tools.r8.outline\"}")) p->synthetic=MAP_OUTLINE;
+        else if (!strcmp(s,"{\"id\":\"com.android.tools.r8.synthesized\"}") ||
+                 map_prefix(s,"{\"id\":\"com.android.tools.r8.outlineCallsite\",")) {
+            if (!p->synthetic) p->synthetic=MAP_SYNTHETIC;
+        }
         else if (!map_prefix(s,"{\"id\":\"sourceFile\",") &&
                  !map_prefix(s,"{\"id\":\"com.android.tools.r8.residualsignature\",") &&
                  !map_prefix(s,"{\"id\":\"com.android.tools.r8.rewriteFrame\",")) p->skipped++;

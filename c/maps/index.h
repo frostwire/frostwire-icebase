@@ -85,7 +85,7 @@ static int map_record(struct incoming_map *m) {
         !map_num(v[2],&lo) || !map_num(v[3],&hi) || lo>hi ||
         !map_num(v[4],&a) || !map_num(v[5],&b) || a>b ||
         !map_word(v[6],1,"NRI") || !map_symbol(v[7],0) || !map_symbol(v[8],1) ||
-        !map_num(v[9],&synth) || synth>1) return 0;
+        !map_num(v[9],&synth) || synth>MAP_OUTLINE) return 0;
     if (*v[6]=='I') {
         if (!m->depth || ++m->depth>16 || lo!=m->lo || hi!=m->hi || strcmp(m->method,v[1])) return 0;
     } else {
@@ -98,7 +98,7 @@ static int map_record(struct incoming_map *m) {
         !sqlite3_bind_int(q,4,lo) && !sqlite3_bind_int(q,5,hi) && !sqlite3_bind_int(q,6,a) &&
         !sqlite3_bind_int(q,7,b) && !sqlite3_bind_text(q,8,v[6],-1,SQLITE_TRANSIENT) &&
         !sqlite3_bind_text(q,9,!strcmp(v[7],"-")?m->owner:v[7],-1,SQLITE_TRANSIENT) &&
-        !sqlite3_bind_text(q,10,v[8],-1,SQLITE_TRANSIENT) && !sqlite3_bind_int(q,11,synth||m->synthetic) &&
+        !sqlite3_bind_text(q,10,v[8],-1,SQLITE_TRANSIENT) && !sqlite3_bind_int(q,11,synth?synth:m->synthetic) &&
         sqlite3_step(q)==SQLITE_DONE && !sqlite3_reset(q);
 }
 
