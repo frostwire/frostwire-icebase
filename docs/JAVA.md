@@ -72,7 +72,9 @@ export ICEBASE_APP=canvas
 
 ## Check the connection
 
-Enable the test for one launch.
+Enable the test for one launch. Use `ICEBASE_TEST=true` to check command
+line tools that exit right away. Without it, the program can finish before
+the first heartbeat and give no warning about an unregistered app id.
 
 ```sh
 export ICEBASE_TEST=true
@@ -80,8 +82,10 @@ export ICEBASE_TEST=true
 
 Look for **IcebaseTestCrash** on the dashboard, then remove the test
 setting. Nothing is thrown.
-Each enabled installation queues one ordinary crash with
-`exception_class = "IcebaseTestCrash"` and an empty stack, even with a tag.
+With reporting enabled, Icebase prints a reminder at startup and tries
+once per JVM, even across servlet redeployments. The test uses no queue
+space and has no retries. It sends `exception_class = "IcebaseTestCrash"`
+and an empty stack, even with a tag.
 A setup page can match that class and the app id. It creates an issue
 but does not increase the heartbeat crash count. Preview prints it locally.
 
@@ -279,7 +283,7 @@ mvn compile exec:exec -Dexec.executable=java -Dexec.args="-cp %classpath demo.Ma
 From the checkout run `make fetch` once, then `make examples` with JDK 17
 or later, Python 3.9 or later and a graphical session. It builds the local
 jar, checks each marked region against this guide and runs every build
-against a temporary Icebase server. It checks the saved crash, visits
+against a temporary Icebase server. It checks the saved crash and visits
 each web endpoint. It checks the JavaFX launcher and tests Swing and
 JavaFX freezes without `java.management`, loading JavaFX in a child loader.
 
@@ -346,7 +350,7 @@ Icebase.configure().app("canvas").version("2.1").build("7")
 | ICEBASE_SPOOL | spool | .icebase under the user's home. Choose a private, writable parent. |
 | ICEBASE_ENABLED | enabled | true. Invalid values disable reporting. |
 | ICEBASE_PREVIEW | preview | false. True prints JSON on standard error without sending or saving. Invalid values select preview. |
-| ICEBASE_TEST | property or environment only | false. Send one test crash at startup. |
+| ICEBASE_TEST | property or environment only | false. Set to `true` for one test per JVM. |
 | ICEBASE_TAG | tag | Empty. Optional development prefix for exception and violation classes. |
 | ICEBASE_SWING | swing | auto detects a running AWT dispatch thread. Set true to request a probe, false to disable both Swing and JavaFX probes. Swing requires a graphical environment. |
 | ICEBASE_STUCK_SECONDS | stuckSeconds | 5, from 1 to 3600 |

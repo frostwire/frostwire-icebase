@@ -44,7 +44,7 @@ final class Config {
         app = valid ? id : "app";
         // Keep the default for existing clients. Never redirect an invalid explicit id.
         url = valid || value("app", null) == null ? destination : null;
-        test = mobile == null && "true".equals(value("test", null));
+        test = mobile == null && "true".equals(checked("test", null, "true|false", "false"));
         version = checked("version", main[2], "(?!unknown$)" + TOKEN, "0");
         build = checked("build", null, "(?!unknown$)" + TOKEN, "0");
         environment = checked("environment", null, TOKEN, "production");

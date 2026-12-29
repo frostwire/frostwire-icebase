@@ -16,6 +16,8 @@ class RedeployTest extends LiveServer {
     @Test void twoApplications() throws Exception {
         serve("server");
         System.setProperty("icebase.url",url);
+        System.setProperty("icebase.test","true");
+        System.setProperty("icebase.app","app");
         System.setProperty("icebase.spool",dir.toString());
         Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Tomcat server = new Tomcat();
@@ -30,6 +32,7 @@ class RedeployTest extends LiveServer {
             visit(server,"a");
             visit(server,"b");
             assertEquals(1,workers());
+            await(() -> reports().contains("IcebaseTestCrash"));
             for (int i = 0; i < 5; i++) {
                 var old = undeploy(server,"a");
                 deploy(server,"a");
@@ -45,10 +48,14 @@ class RedeployTest extends LiveServer {
             server.stop();
             server.destroy();
             System.clearProperty("icebase.url");
+            System.clearProperty("icebase.test");
+            System.clearProperty("com.frostwire.icebase.testState");
+            System.clearProperty("icebase.app");
             System.clearProperty("icebase.spool");
         }
         assertSame(previous,Thread.getDefaultUncaughtExceptionHandler());
         assertEquals(0,workers());
+        assertEquals(1,reports().lines().filter(line -> line.contains("IcebaseTestCrash")).count());
     }
 
     private static long workers() {

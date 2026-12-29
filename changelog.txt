@@ -21,7 +21,8 @@ UNRELEASED
   - Apps shows the most recently inserted report for each app
   - Icebase detects JavaFX freezes, keeps reporting if JavaFX fails to start and ignores an idle thread after exit
   - Swing and JavaFX freeze reports work without java.management. JavaFX apps use the app version from the jar
-  - Java can send a test crash with ICEBASE_TEST=true and gives one setup hint for a missing or wrong URL or app id
+  - ICEBASE_TEST=true prints a reminder and sends one test per JVM without taking space from real reports
+  - Java warns about invalid test settings and gives a setup hint for a missing or wrong URL or app id
   - Try Spring Boot, servlets, Swing, JavaFX and command line programs with make examples
 
 1.2.0 2026-12-28

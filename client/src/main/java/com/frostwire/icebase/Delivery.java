@@ -43,12 +43,12 @@ final class Delivery {
         if (retries == 0) nextSend = Long.MIN_VALUE;
     }
 
-    boolean beat(String json) {
+    boolean post(String json, boolean beat) {
         if (preview) {
             System.err.println(json);
             return true;
         }
-        try { return transport.post(json, true); }
+        try { return transport.post(json, beat); }
         catch (Exception ignored) { return false; }
     }
 

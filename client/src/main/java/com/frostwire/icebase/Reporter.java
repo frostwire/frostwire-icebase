@@ -5,7 +5,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.LockSupport;
 
 final class Reporter {
-    private static final Object TEST = new Object();
+    private static final String TEST_STATE = "com.frostwire.icebase.testState";
+    private boolean testPending;
     boolean managed;
     private final Config config;
     private final Wire wire;
@@ -45,7 +46,6 @@ final class Reporter {
         if (config.server && config.enabled) requests = new Requests(config);
         enabled = config.enabled;
         purge = !enabled;
-        if (enabled && config.test) queue.offer(TEST);
     }
 
     // G1 can only allocate again once a whole region is free, 1 MB or more.
@@ -104,6 +104,15 @@ final class Reporter {
         if (config.mobile!=null) {
             workers.thread.start();
             return;
+        }
+        if (enabled && config.test) {
+            // WARs can replace every client class. Keep only JDK strings across redeploys.
+            try {
+                Object state = System.getProperties().putIfAbsent(TEST_STATE,"pending");
+                testPending = state == null || "pending".equals(state);
+                if (state == null)
+                    System.err.println("Icebase: ICEBASE_TEST is on. Turn it off after checking the dashboard.");
+            } catch (SecurityException ignored) {}
         }
         Runtime.getRuntime().addShutdownHook(hook);
         try {
@@ -191,6 +200,7 @@ final class Reporter {
         try {
             if (purge) {
                 purge = false;
+                testPending = false;
                 delivery.clear();
                 if (config.mobile!=null) config.mobile.clear();
                 crashes.reset();
@@ -209,7 +219,7 @@ final class Reporter {
             ArrayBlockingQueue<Object> batch = queue;
             if (purge) return true;
             Object t = emergency.getAndSet(null);
-            if (t == null && !closing && wait) {
+            if (t == null && !closing && wait && !testPending) {
                 if (jvm != null) try { jvm.arm(); } catch (Throwable ignored) { jvm = null; }
                 long delay=100;
                 if (config.mobile!=null) {
@@ -225,9 +235,6 @@ final class Reporter {
                 } catch (Throwable ignored) {}
             } else if (t == null) t = batch.poll();
             if (batch != queue) return true;
-            if (enabled && t == TEST && !purge)
-                delivery.store(wire.report("crash").put("exception_class","IcebaseTestCrash")
-                    .put("stack_frames",wire.frames(null)).toString());
             if (enabled && t instanceof Throwable) capture((Throwable)t);
             if (enabled && t instanceof Stall) {
                 String json = ((Stall)t).encode(wire,stalls);
@@ -236,7 +243,7 @@ final class Reporter {
             if (closing) {
                 if (queue.isEmpty() && emergency.get() == null && !purge) {
                     if (enabled && exiting) {
-                        delivery.send(now());
+                        send(now());
                         if (resources != null || crashes.count + stalls.count + external.get() > 0) heartbeat();
                     }
                     return false;
@@ -286,11 +293,21 @@ final class Reporter {
         return () -> config.optional.enrich(base);
     }
 
+    private void send(long now) {
+        delivery.send(now);
+        if (!testPending || !enabled || purge || !queue.isEmpty() || emergency.get() != null) return;
+        testPending = false;
+        if (!System.getProperties().replace(TEST_STATE,"pending","sent")) return;
+        // A test gets one attempt and no space in either queue.
+        delivery.post(wire.report("crash").put("exception_class","IcebaseTestCrash")
+            .put("stack_frames",wire.frames(null)).toString(),false);
+    }
+
     private void heartbeat() {
         if (events != null) stalls.count = Math.min(1000, stalls.count + events.count());
         stalls.count = Math.min(1000,stalls.count+external.getAndSet(0));
         boolean known = detector || watching || resources!=null || config.swing.equals("false");
-        if (delivery.beat(wire.beat(crashes.count, known ? stalls.count : -1, requests))) {
+        if (delivery.post(wire.beat(crashes.count, known ? stalls.count : -1, requests),true)) {
             crashes.count = stalls.count = beatFailures = 0;
         } else beatFailures = Math.min(3, beatFailures + 1);
     }
@@ -359,7 +376,7 @@ final class Reporter {
             heartbeat();
             if (reserve == null) reserve = reserve();
         }
-        if (enabled && !purge && !closing) delivery.send(now);
+        if (enabled && !purge && !closing) send(now);
         // Network delays on our one daemon are not process stalls.
         long elapsed = now() - now;
         if (swing != null) swing.excludeWait(elapsed);
