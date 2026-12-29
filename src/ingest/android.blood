@@ -34,11 +34,14 @@ fn exit_title(r: std.json.Value) -> str {
         "initialization" => "Initialization failure"
         "foreground_service" => "Foreground service timeout"
         _ => {
-            let f = first_row(field(r,"native_frames"))
-            if f.is_null() { return "Native crash" }
-            let place = string(f,"function")
-            if place.trim()=="" { place="0x${string(f,"rel_pc")}" }
-            clean_title("Native crash in ${string(f,"library")} at $place")
+            for f in elements(field(r,"native_frames")).view_of() {
+                let library = string(f,"library")
+                if library=="unknown" { continue }
+                let place = string(f,"function")
+                if place.trim()=="" { place="0x${string(f,"rel_pc")}" }
+                return clean_title("Native crash in $library at $place")
+            }
+            "Native crash"
         }
     }
 }

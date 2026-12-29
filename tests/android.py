@@ -24,8 +24,11 @@ with server(target, credentials(), "android") as c:
     unknown = dict(frame,library="unknown",function="",build_id="",rel_pc="abc")
     equal(c.report(dict(body,native_frames=[unknown]*8+[frame])),fp)
     contains(c.tool("get_issue",fingerprint=fp),"unknown+0xabc")
-    empty = c.report(body)
-    equal(c.report(dict(body,native_frames=[unknown])),empty)
+    mixed = c.report(dict(body,native_frames=[unknown,dict(frame,function="",rel_pc="1a"),frame]))
+    empty = c.report(dict(body,native_frames=[unknown]))
+    titles = {i["id"]: i["title"] for i in c.tool("list_issues", product="android")["issues"]}
+    equal((titles[mixed[:12]], titles[empty[:12]]), ("Native crash in libdemo.so at 0x1a", "Native crash"))
+    equal(c.report(body),empty)
     equal(c.report(dict(body,app_build="12",native_frames=[dict(unknown,rel_pc="def")])),empty)
     for change in [dict(platform="desktop"), dict(reason="low_memory"), dict(importance="private"),
                    dict(exception_class="A"), dict(stack_frames=[]), dict(native_frames={}),
