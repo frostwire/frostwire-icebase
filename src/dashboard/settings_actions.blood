@@ -96,7 +96,8 @@ fn amend_settings(v: Visit, s: Session) -> http.Response needs { Settings, Nativ
         finish(false)
         return unavailable()
     }
-    let next = snapshot(Settings.get("","source",""),true)
+    let changed = if one(action,"add edit") { id.clone() } else { "" }
+    let next = snapshot(Settings.get("","source",""),.Some(Settings.get("","skipped","")),changed)
     if next.error!="" {
         finish(false)
         return reject_setting(next.error)

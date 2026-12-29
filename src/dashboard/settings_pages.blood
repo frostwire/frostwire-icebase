@@ -83,10 +83,35 @@ fn app_editor(id: str, csrf: str) -> str needs { Settings } {
     out
 }
 
+fn app_controls(id: str, csrf: str) -> str needs { Settings } {
+    let action = if paused(id) { "resume" } else { "pause" }
+    let label = if paused(id) { "Resume" } else { "Pause" }
+    "<a href=\"/settings?view=edit&amp;app=$id\">Edit</a>${setting_form(action,csrf)}${hidden_input("id",id)}
+        <button>$label</button></form></div>
+        <details><summary>Remove</summary><p>Reports are kept under the server retention rule. Add this id again to see them.</p>
+        ${setting_form("remove",csrf)}${hidden_input("id",id)}<label>Type $id to confirm<input name=\"confirm\" required></label>
+        <button class=\"delete-button\">Remove app</button></form></details>"
+}
+
+// Read the saved section alone so the editor can show a skipped app without
+// making its rules available to ingestion or the dashboard filters.
+fn edit_app(id: str, csrf: str) -> str needs { Settings, Native } {
+    if !one(id,Settings.get("","skipped","")) { return app_editor(id,csrf) }
+    let row = first_row(query(c"SELECT json_object('section',section) FROM dashboard_apps WHERE id=?1",[id.clone()]))
+    let config = parse_settings(string(row,"section"))
+    if config.error!="" || config.values.get_cloned("/file_ids")!=.Some(id.clone()) {
+        return notice("Cannot read the saved app.")
+    }
+    provide { Settings.File(config.values) } { app_editor(id,csrf) }
+}
+
 fn apps_view(csrf: str) -> str needs { Settings, Native } {
     let out = "<div class=\"actions\"><h2>Apps</h2><a href=\"/settings?view=add\">Add app</a></div>"
     for id in Settings.get("","skipped","").split(" ") {
-        if id!="" { out.push(notice("Skipped dashboard app $id. Check app order and limits in icebase.toml and restart. Its settings are saved.")) }
+        if id!="" {
+            out.push("<section class=\"panel\">${notice("Skipped dashboard app $id. Check app order and limits. Its settings are saved.")}
+                <div class=\"actions\">${app_controls(id,csrf)}</section>")
+        }
     }
     for id in products().split(" ") {
         // Look at recent rows first. For quiet apps the product index covers
@@ -100,13 +125,7 @@ fn apps_view(csrf: str) -> str needs { Settings, Native } {
             <p><code>$id</code> · ${app_kind(id)} · Last report · ${html(last)}</p>
             <div class=\"actions\"><a href=\"/setup?app=$id\">Setup</a>")
         if managed(id) {
-            let action = if paused(id) { "resume" } else { "pause" }
-            let label = if paused(id) { "Resume" } else { "Pause" }
-            out.push("<a href=\"/settings?view=edit&amp;app=$id\">Edit</a>${setting_form(action,csrf)}${hidden_input("id",id)}
-                <button>$label</button></form></div>
-                <details><summary>Remove</summary><p>Reports are kept under the server retention rule. Add this id again to see them.</p>
-                ${setting_form("remove",csrf)}${hidden_input("id",id)}<label>Type $id to confirm<input name=\"confirm\" required></label>
-                <button class=\"delete-button\">Remove app</button></form></details>")
+            out.push(app_controls(id,csrf))
         } else if one(id,Settings.get("","file_ids","")) {
             out.push("</div><p>Read only. Change this app in icebase.toml and restart.</p>")
         } else { out.push("</div><p>This default disappears when you add an app. Add the id app to keep using it.</p>") }
@@ -165,7 +184,7 @@ fn settings_view(v: Visit, csrf: str) -> http.Response needs { Settings, Native,
     let out = match view {
         "docs" => setup_docs()
         "add" => app_editor("",csrf)
-        "edit" => if product(id) && managed(id) { app_editor(id,csrf) } else { return http.Response.empty(404) }
+        "edit" => if setting_error("id",id)=="" && managed(id) { edit_app(id,csrf) } else { return http.Response.empty(404) }
         "server" => server_view(csrf)
         _ => apps_view(csrf)
     }

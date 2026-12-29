@@ -16,15 +16,16 @@ fn setting_literal(value: str) -> str {
     "\"${value.replace("\\","\\\\").replace("\"","\\\"")}\""
 }
 
-// Forms reject a bad merge inside the writer transaction. Startup and doctor
-// keep the file and try each dashboard section against the last good result.
-fn snapshot(source: str, strict: bool) -> Configuration needs { Native } {
+// Startup and doctor try each section against the last good result.
+// A form must keep every active app and validate the section it writes.
+fn snapshot(source: str, previous_skips: Option<str>, changed: str) -> Configuration needs { Native } {
     let file = parse_settings(source)
     if file.error!="" { return file }
     let ids = file.values.get_cloned("/file_ids") ?? ""
     let rows = query(c"SELECT json_object('id',id,'section',section,'paused',paused) FROM dashboard_apps ORDER BY rowid LIMIT 17",[])
     let server = query(c"SELECT json_object('key',key,'value',value) FROM server_settings LIMIT 5",[])
     if rows.is_null() || server.is_null() { return bad_config("Cannot read settings.") }
+    if changed!="" && elements(rows).len()>16 { return bad_config("At most 16 dashboard apps.") }
     let result = Configuration { values: file.values.clone() }
     let skipped = ""
     for row in elements(rows).view_of() {
@@ -34,7 +35,9 @@ fn snapshot(source: str, strict: bool) -> Configuration needs { Native } {
         text.push("\n${string(row,"section")}")
         let candidate = if text.len()>65536 { bad_config("Settings exceed 65536 bytes.") } else { parse_settings(text) }
         if candidate.error!="" {
-            if strict { return candidate }
+            if previous_skips is .Some(previous) {
+                if id==changed || !one(id,previous) { return candidate }
+            }
             if skipped!="" { skipped.push(" ") }
             skipped.push(id)
         } else { result = move candidate }
@@ -44,7 +47,7 @@ fn snapshot(source: str, strict: bool) -> Configuration needs { Native } {
     result.values.insert("/file_ids",ids.clone())
     for row in elements(rows).view_of() {
         let id = string(row,"id")
-        if !one(id,ids) && !one(id,skipped) {
+        if !one(id,ids) {
             result.values.insert("$id/managed","1")
             if number(row,"paused")==1 { result.values.insert("$id/paused","1") }
         }
@@ -68,7 +71,7 @@ fn has_settings() -> i64 needs { Native } {
 fn stored_settings(values: std.Map<str,str>) -> Configuration needs { Native } {
     let present = has_settings()
     if present<0 { return bad_config("Cannot read settings.") }
-    if present==1 { return snapshot(values.get_cloned("/source") ?? "",false) }
+    if present==1 { return snapshot(values.get_cloned("/source") ?? "",.None,"") }
     Configuration { values: values.clone() }
 }
 
@@ -85,17 +88,20 @@ fn paused(id: str) -> bool needs { Settings } { Settings.get(id,"paused","")=="1
 fn managed(id: str) -> bool needs { Settings } { Settings.get(id,"managed","")=="1" }
 
 // Stage exactly one batch in expiry order. The issue index orders equal
-// fingerprints by row id, so finding the next report never recounts a group.
+// fingerprints by row id. Recount only when the stored total would fall
+// to zero or below. A stale total cannot tell us when to delete an issue.
 fn prune_reports(before: str) -> bool needs { Native } {
     exec(c"CREATE TEMP TABLE IF NOT EXISTS expiring(id INTEGER PRIMARY KEY, fp TEXT NOT NULL)")
     && exec(c"DELETE FROM expiring")
     && run(c"INSERT INTO expiring SELECT id,issue_fingerprint FROM reports WHERE received_at<?1
         ORDER BY received_at,id LIMIT 200",[before.clone()])>=0
     && exec(c"DELETE FROM reports WHERE id IN (SELECT id FROM expiring)")
-    && exec(c"UPDATE issues SET occurrence_count=occurrence_count-n, viewed_count=max(0,viewed_count-n),
+    && exec(c"UPDATE issues SET occurrence_count=CASE WHEN occurrence_count>n THEN occurrence_count-n
+        ELSE (SELECT count(*) FROM reports WHERE issue_fingerprint=fp) END, viewed_count=max(0,viewed_count-n),
         first_seen_at=coalesce((SELECT received_at FROM reports WHERE issue_fingerprint=fp ORDER BY id LIMIT 1),first_seen_at)
         FROM (SELECT fp,count(*) AS n FROM expiring GROUP BY fp) WHERE fingerprint=fp")
-    && exec(c"DELETE FROM issues WHERE occurrence_count=0 AND fingerprint IN (SELECT fp FROM expiring)")
+    && exec(c"DELETE FROM issues WHERE fingerprint IN (SELECT fp FROM expiring)
+        AND NOT EXISTS (SELECT 1 FROM reports WHERE issue_fingerprint=issues.fingerprint)")
 }
 
 fn retention_cutoff(now: i64, days: i64) -> str {

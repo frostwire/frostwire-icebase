@@ -22,7 +22,10 @@ dashboard entry returns if you take that id out of the file and restart.
 At startup Icebase tries the remaining dashboard apps in the order you added them.
 If an app exceeds a limit or needs to come first for a shared cookie, Icebase
 skips it and lists its id in the log and in **Settings → Apps**. Its settings
-and reports stay in the database. Change the file and restart to include it again.
+and reports stay in the database. You can still use Settings, including **Edit**
+and **Remove** for the skipped app. Its id stays taken until you remove it.
+An edit must fit the limits and keep every other active app. If you change
+the file, restart Icebase.
 Both sources share the same rules and limits of 16 apps and 65,536 bytes
 for file text and dashboard app sections. With no registered apps, Icebase accepts one
 Java application called **Application** with id `app`. Add that id first

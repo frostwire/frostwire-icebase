@@ -15,5 +15,10 @@ test "retention is opt in and bounded" {
 }
 
 test "setup limits settings posts at the proxy" {
-    assert proxy("example.org","9000").contains("POST:/settings")
+    let config = proxy("example.org","9000")
+    assert config.contains("POST:/settings")
+    assert config.contains("zone=icebase_settings:1m rate=30r/m;")
+    assert config.contains("zone=icebase_settings burst=29 nodelay;")
+    assert config.contains("zone=icebase_login:1m rate=5r/m;")
+    assert config.contains("zone=icebase_login burst=4 nodelay;")
 }
