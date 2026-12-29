@@ -79,6 +79,8 @@ final class AndroidRuntime implements Application.ActivityLifecycleCallbacks, Mo
                 core.enabled(initial).install();
                 installed=true;
                 if (initial!=enabled) Icebase.setEnabled(enabled);
+                // A state change before install published the reporter could not wake it.
+                Icebase.wake();
             }
         } catch (Throwable ignored) {}
     }

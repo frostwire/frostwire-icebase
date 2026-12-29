@@ -179,6 +179,8 @@ it waits without an alarm or wake lock.
 
 The first heartbeat starts the live count. With a started activity it
 repeats every minute. With work alone it repeats about every four minutes.
+After a failed beat, quiet work retries after one minute. A successful
+beat or three failures in a row restore the four-minute interval.
 The server counts a session as live for five minutes after a beat. Sleep
 or a lost message can leave a gap. Starting an activity wakes the reporter
 and restores the minute schedule without changing the session ID.
@@ -196,9 +198,10 @@ with a started activity. From API 30 Android can supply past ANRs at
 the next start. A quiet service waits for the next beat, a state change,
 a report or a queued retry.
 
-When no main thread probe is running, a heartbeat allows about five
-seconds to connect and start receiving a reply. Reports and beats during
-a live probe keep the short 800 ms socket timeouts. A slow exchange can
+Without a main thread probe, heartbeats and queued reports allow about
+five seconds to connect and start receiving a reply. Each TLS handshake
+read gets its own timeout, so the handshake can take longer. During a
+live probe both keep the short 800 ms socket timeouts. A slow exchange can
 delay the reporter. The crash handler never waits for the network.
 
 ### Cost of one quiet service hour

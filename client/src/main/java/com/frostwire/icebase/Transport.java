@@ -64,9 +64,10 @@ final class Transport {
             current = raw;
             if (cancelled || config.mobile!=null && !config.mobile.active()) return false;
             String address = !secure && "localhost".equalsIgnoreCase(host) ? "127.0.0.1" : host;
-            // A heartbeat can wait longer when there is no main-loop probe.
-            // Share the allowance across connect, TLS and the first response byte.
-            boolean slow=beat && config.mobile!=null && !config.mobile.probing();
+            // Only the daemon posts. Keep timeouts short during main-loop probes.
+            // Recheck the budget between stages. TLS applies the timeout per
+            // read, so multiple handshake reads can run past the deadline.
+            boolean slow=config.mobile!=null && !config.mobile.probing();
             long deadline=Reporter.now()+5000;
             raw.connect(new InetSocketAddress(address, port), slow ? remaining(deadline) : 800);
             raw.setSoTimeout(slow ? remaining(deadline) : 800);

@@ -40,7 +40,7 @@ class TransportTest {
         return new String(chars);
     }
 
-    @Test void slowAndroidHeartbeat() throws Exception {
+    @Test void slowAndroidHeartbeatAndQueuedReport() throws Exception {
         options.mobile = new Mobile() {
             public String osVersion() { return "36"; }
             public boolean active() { return true; }
@@ -53,15 +53,20 @@ class TransportTest {
             public void close() {}
         };
         Transport transport = new Transport(new Config(options));
+        slowReply(transport,true,200);
+        slowReply(transport,false,202);
+    }
+
+    private void slowReply(Transport transport, boolean beat, int status) throws Exception {
         CompletableFuture<Boolean> result = CompletableFuture.supplyAsync(() -> {
-            try { return transport.post("{}", true); }
+            try { return transport.post("{}", beat); }
             catch (IOException e) { throw new CompletionException(e); }
         });
         try (Socket s = server.accept()) {
             assertEquals("{}", request(s));
             Thread.sleep(1700);
             assertFalse(result.isDone());
-            s.getOutputStream().write("HTTP/1.0 200 OK\r\nContent-Length: 17\r\n\r\n{\"accepted\":true}".getBytes(US_ASCII));
+            s.getOutputStream().write(("HTTP/1.0 "+status+" OK\r\nContent-Length: 17\r\n\r\n{\"accepted\":true}").getBytes(US_ASCII));
             assertTrue(result.get(2, SECONDS));
         }
     }

@@ -55,6 +55,47 @@ public class PowerTest {
         assertEquals(15,wakes);
     }
 
+    @Implements(value=Reporter.class,isInAndroidSdk=false)
+    public static class StartingWorker {
+        static int wakes;
+        @Implementation protected void start() {
+            // Activity starts after the worker goes idle, before publication.
+            Icebase.wake();
+        }
+        @Implementation protected void wake() { wakes++; }
+    }
+
+    @Test @org.robolectric.annotation.Config(shadows=StartingWorker.class)
+    public void wakeAfterInstall() {
+        Application app=RuntimeEnvironment.getApplication();
+        AndroidRuntime startup=new AndroidRuntime(app,IcebaseAndroid.configure(app).url("https://reports.invalid"));
+        StartingWorker.wakes=0;
+        try {
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(startup,"initialize");
+            assertEquals(1,StartingWorker.wakes);
+        } finally { Icebase.stop(); }
+    }
+
+    @Test public void quietFailures() {
+        reporter.tick(0);
+        String first=bodies.remove();
+        reject=true;
+        reporter.tick(240000);
+        assertEquals(60000,reporter.mobileDelay(240000));
+        reporter.tick(299999);
+        assertEquals(1,bodies.size());
+        reject=false;
+        reporter.tick(300000);
+        assertEquals(240000,reporter.mobileDelay(300000));
+        reject=true;
+        for (long now=540000;now<=660000;now+=60000) {
+            reporter.tick(now);
+            assertEquals(now<660000 ? 60000 : 240000,reporter.mobileDelay(now));
+        }
+        assertEquals(5,bodies.size());
+        for (String body : bodies) assertEquals(first,body);
+    }
+
     @Test public void transitions() {
         assertEquals(0,reporter.mobileDelay(0));
         reporter.tick(0);

@@ -21,6 +21,7 @@ final class Reporter {
     private volatile boolean enabled, closing, purge, exiting;
     private final AtomicReference<Throwable> emergency = new AtomicReference<>();
     private long lastBeat = Long.MIN_VALUE, nextProbe = Long.MIN_VALUE;
+    private int beatFailures;
     private SwingWatch swing;
     private boolean watching;
     private ServerEvents events;
@@ -191,6 +192,7 @@ final class Reporter {
                 crashes.reset();
                 stalls.reset();
                 lastBeat = Long.MIN_VALUE;
+                beatFailures = 0;
                 swing = null;
                 jvm = null;
                 if (resources != null) resources.tick(now(),true,events);
@@ -279,8 +281,9 @@ final class Reporter {
         if (events != null) stalls.count = Math.min(1000, stalls.count + events.count());
         stalls.count = Math.min(1000,stalls.count+external.getAndSet(0));
         boolean known = detector || watching || resources!=null || config.swing.equals("false");
-        if (delivery.beat(wire.beat(crashes.count, known ? stalls.count : -1, requests)))
-            crashes.count = stalls.count = 0;
+        if (delivery.beat(wire.beat(crashes.count, known ? stalls.count : -1, requests))) {
+            crashes.count = stalls.count = beatFailures = 0;
+        } else beatFailures = Math.min(3, beatFailures + 1);
     }
 
     // Keep the normal minute deadline for new counts. Only quiet service
@@ -288,6 +291,7 @@ final class Reporter {
     private long beatDeadline() {
         if (lastBeat==Long.MIN_VALUE) return Long.MIN_VALUE;
         boolean quiet=config.mobile!=null && !config.mobile.foreground()
+            && (beatFailures==0 || beatFailures>=3)
             && crashes.count==0 && stalls.count==0 && external.get()==0;
         return lastBeat + (quiet ? 240000 : 60000);
     }
@@ -306,6 +310,7 @@ final class Reporter {
             if (config.mobile.rotate()) {
                 wire.rotate();
                 lastBeat=Long.MIN_VALUE;
+                beatFailures=0;
                 stalls.reset();
                 crashes.reset();
             }
