@@ -20,7 +20,7 @@ CASE ?= transport java stacks combinations groups cli dropped rollback busy hear
 	arguments changes listing short_bearer long_bearer copies \
 	live charts settlement assets signin remember filters actions escaping disabled misconfigured unavailable
 # Icebase's own behaviour, against the built program: tests/NAME.py. E2E=install runs only that.
-E2E ?= maps android addresses ingestion compare mcp_limits dashboard settings server restart run support install
+E2E ?= maps android addresses ingestion compare mcp_limits dashboard settings setup_guide server restart run support install
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Build and run

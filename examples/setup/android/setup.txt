@@ -1,0 +1,15 @@
+// BEGIN start
+com.frostwire.icebase.IcebaseAndroid.configure(this)
+    .url("@URL@").app("@APP@")
+    .enabled(consent).install();
+// END start
+
+# BEGIN test
+curl -i -H 'Content-Type: application/json' '@URL@/' -d '{
+  "schema_version":1, "platform":"@APP@", "report_type":"crash",
+  "app_version":"1", "app_build":"1",
+  "report_nonce":"00000000000000000000000000000001",
+  "os_version":"14", "runtime_version":"17", "memory_bucket":"gte_2g",
+  "exception_class":"IcebaseTestCrash", "stack_frames":[]
+}'
+# END test

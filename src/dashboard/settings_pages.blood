@@ -13,8 +13,19 @@ summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .actions h2 { flex: 1; }
 code { overflow-wrap: anywhere; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: none; }
+legend { font-weight: 600; padding: 0; }
+.kind { grid-template-columns: auto 1fr; align-items: baseline; cursor: pointer; }
+.kind input { width: auto; }
+.kind small { display: block; font-weight: 400; font-size: 14px; }
+.destination { margin: 6px 0 16px; }
+.panel .filters { margin: 0; }
+pre, blockquote { margin: 0; padding: 14px; background: var(--paper); border-radius: 5px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.success { border-left: 4px solid currentColor; color: #116b43; }
 @media (prefers-color-scheme: dark) {
  :root { color-scheme: dark; --paper: #101c25; --ink: #ecf2f4; --muted: #afc1cf; --line: #395361; }
+ .success { color: #83ebba; }
  .panel, .notice { background: #192d39; }
 }
 "##
@@ -57,18 +68,20 @@ fn text_input(label: str, key: str, value: str) -> str {
     "<label>$label<input name=\"$key\" value=\"${html(value)}\"></label>"
 }
 
-fn app_editor(id: str, csrf: str) -> str needs { Settings } {
+fn app_editor(id: str, csrf: str, name: str) -> str needs { Settings } {
     let edit = id!=""
     let action = if edit { "edit" } else { "add" }
     let button = if edit { "Save changes" } else { "Add app" }
-    let out = "<section class=\"panel\"><h2>$button $id</h2>${setting_form(action,csrf)}<label>Kind<select name=\"kind\">"
-    for kind in ["server","desktop","android","native"] { out.push(option(kind,kind,app_kind(id)==kind)) }
-    out.push("</select></label>")
-    out.push(text_input("Name","name",Settings.get(id,"name","")))
-    out.push(text_input("Packages","packages",Settings.get(id,"packages","")))
-    out.push("<p>Separate packages with spaces. End each with a dot, or :: for native apps.</p>")
+    let out = "<section class=\"panel\"><h2>$button $id</h2>${setting_form(action,csrf)}"
+    out.push(text_input("Name","name",Settings.get(id,"name",name)))
     if edit { out.push(hidden_input("id",id)) }
-    else { out.push("<label>App id<input name=\"id\" required maxlength=\"32\" autocapitalize=\"none\"></label><p>Start with a lowercase letter. Use lowercase letters, digits, _ or -.</p>") }
+    else {
+        out.push("<label>App id<input name=\"id\" value=\"${suggested_id(name)}\" required maxlength=\"32\" autocapitalize=\"none\"></label>
+            <p>You can change this suggestion now. Start with a lowercase letter. Use lowercase letters, digits, _ or -.</p>")
+    }
+    out.push(example_picker(id))
+    out.push(text_input("Packages","packages",Settings.get(id,"packages","")))
+    out.push("<p>For example, <code>com.example.notes.</code> Separate packages with spaces. End each with a dot, or :: for native apps.</p>")
     out.push("<details><summary>More</summary><a href=\"/settings?view=docs\">Rules and defaults</a>")
     for key in APP_KEYS.split(" ") {
         if !one(key,"kind name packages id") { out.push(text_input(key.replace("_"," "),key,Settings.get(id,key,""))) }
@@ -96,13 +109,13 @@ fn app_controls(id: str, csrf: str) -> str needs { Settings } {
 // Read the saved section alone so the editor can show a skipped app without
 // making its rules available to ingestion or the dashboard filters.
 fn edit_app(id: str, csrf: str) -> str needs { Settings, Native } {
-    if !one(id,Settings.get("","skipped","")) { return app_editor(id,csrf) }
+    if !one(id,Settings.get("","skipped","")) { return app_editor(id,csrf,"") }
     let row = first_row(query(c"SELECT json_object('section',section) FROM dashboard_apps WHERE id=?1",[id.clone()]))
     let config = parse_settings(string(row,"section"))
     if config.error!="" || config.values.get_cloned("/file_ids")!=.Some(id.clone()) {
         return notice("Cannot read the saved app.")
     }
-    provide { Settings.File(config.values) } { app_editor(id,csrf) }
+    provide { Settings.File(config.values) } { app_editor(id,csrf,"") }
 }
 
 fn apps_view(csrf: str) -> str needs { Settings, Native } {
@@ -171,19 +184,20 @@ fn review_retention(now: i64, days: str, csrf: str) -> http.Response needs { Set
 
 fn settings_view(v: Visit, csrf: str) -> http.Response needs { Settings, Native, std.sys.Env } {
     let id = string(v.params,"app")
-    if v.path=="/setup" {
-        if !product(id) { return http.Response.empty(404) }
-        let scheme = if v.secure { "https" } else { "http" }
-        if !fits(v.host,260,"$WORD.:-[]") { return http.Response.empty(400) }
-        return settings_shell("Apps","<section class=\"panel\"><h2>Set up ${html(product_name(id))}</h2>
-            <dl><dt>Server address</dt><dd><code>$scheme://${html(v.host)}</code></dd><dt>App id</dt><dd><code>$id</code></dd></dl>
-            <a href=\"/settings?view=docs\">Installation guide</a></section>")
-    }
+    if v.path=="/setup" { return setup_guide(v,id) }
     if !database(REPORTS) { return unavailable() }
     let view = string(v.params,"view")
     let out = match view {
         "docs" => setup_docs()
-        "add" => app_editor("",csrf)
+        "add" => {
+            let name = string(v.params,"name")
+            if name=="" {
+                "<section class=\"panel\"><h2>Add app</h2><form action=\"/settings\">
+                    ${hidden_input("view","add")}<label>Name<input name=\"name\" maxlength=\"80\" required></label>
+                    <p>Next, review the suggested id, choose the kind of app and fill in Packages.</p><button>Continue</button></form></section>"
+            } else if setting_error("name",name)!="" { return reject_setting("Use a name of 1 to 80 bytes.") }
+            else { app_editor("",csrf,name) }
+        }
         "edit" => if setting_error("id",id)=="" && managed(id) { edit_app(id,csrf) } else { return http.Response.empty(404) }
         "server" => server_view(csrf)
         _ => apps_view(csrf)
@@ -191,11 +205,13 @@ fn settings_view(v: Visit, csrf: str) -> http.Response needs { Settings, Native,
     if has_settings()==1 {
         let rows = query(c"SELECT json_object('at',at,'change',change) FROM settings_audit ORDER BY rowid DESC LIMIT 30",[])
         if rows.is_null() { return unavailable() }
-        out.push("<section class=\"panel\"><h2>Recent changes</h2>")
-        for row in elements(rows).view_of() {
-            out.push("<p>${html(string(row,"at"))} · ${html(string(row,"change"))}</p>")
+        if elements(rows).len()>0 {
+            out.push("<section class=\"panel\"><h2>Recent changes</h2>")
+            for row in elements(rows).view_of() {
+                out.push("<p>${html(string(row,"at"))} · ${html(string(row,"change"))}</p>")
+            }
+            out.push("</section>")
         }
-        out.push("</section>")
     }
     settings_shell(if view=="server" { "Server" } else { "Apps" },out)
 }

@@ -10,6 +10,15 @@ fn app_section(form: std.json.Value) -> str {
     let section = "[[app]]\n"
     for key in APP_KEYS.split(" ") {
         let value = string(form,key)
+        if key=="kind" {
+            for item in examples() {
+                if item.app==value {
+                    section.push("# example $value\n")
+                    value = item.kind.clone()
+                    break
+                }
+            }
+        }
         if value!="" { section.push("$key=${setting_literal(value)}\n") }
     }
     for line in string(form,"fields").lines() {

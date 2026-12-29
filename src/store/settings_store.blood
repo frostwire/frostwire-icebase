@@ -49,6 +49,9 @@ fn snapshot(source: str, previous_skips: Option<str>, changed: str) -> Configura
         let id = string(row,"id")
         if !one(id,ids) {
             result.values.insert("$id/managed","1")
+            for line in string(row,"section").lines() {
+                if line.starts_with("# example ") { result.values.insert("$id/example",line.strip_prefix("# example ") ?? "") }
+            }
             if number(row,"paused")==1 { result.values.insert("$id/paused","1") }
         }
     }

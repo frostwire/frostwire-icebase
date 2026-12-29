@@ -1,0 +1,155 @@
+namespace icebase
+
+struct Example { app: str, kind: str, title: str, note: str }
+
+fn suggested_id(name: str) -> str {
+    let id = ""
+    let gap = false
+    for b in std.bytes.of_str(std.text.ascii_lower_str(name)) {
+        if !std.text.is_ascii_alnum(b) { gap = true; continue }
+        if id=="" && b<97 { continue }
+        if gap && id!="" && id.len()<31 { id.push("-") }
+        gap = false
+        id.push_byte(b)
+        if id.len()==32 { break }
+    }
+    if id=="" { return "my-app" }
+    if setting_error("id",id)!="" { return "my-$id" }
+    id
+}
+
+// A saved example refines the kind without adding a new configuration key.
+fn selected_example(id: str) -> str needs { Settings } {
+    let saved = Settings.get(id,"example","")
+    let first = ""
+    for item in examples() {
+        if item.kind==app_kind(id) {
+            if saved==item.app { return saved }
+            if first=="" { first = item.app.clone() }
+        }
+    }
+    first
+}
+
+fn example_picker(id: str) -> str needs { Settings } {
+    let current = selected_example(id)
+    let out = "<fieldset><legend>Kind</legend>"
+    for item in examples() {
+        let checked = if item.app==current { " checked" } else { "" }
+        out.push("<label class=\"kind\"><input type=\"radio\" name=\"kind\" value=\"${item.app}\"$checked>
+            <span>${html(item.title)}<small>${html(item.note)}</small></span></label>")
+    }
+    out.push("</fieldset>")
+    out
+}
+
+fn code_block(blocks: Vec<str>, index: u64, url: str, id: str) -> str {
+    let encoded = blocks.get(index) ?? ""
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(encoded),.Standard) ?? return ""
+    let text = std.text.from_utf8(bytes) ?? return ""
+    "<pre><code>${html(text.replace("@URL@",url).replace("@APP@",id))}</code></pre>"
+}
+
+fn build_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs { Settings } {
+    let out = "<section class=\"panel\"><h3>1. Add the library</h3><nav class=\"filters\">"
+    let link = "/setup?app=$id&amp;tool="
+    out.push(tab(tool=="kotlin","${link}kotlin","Gradle Kotlin"))
+    out.push(tab(tool=="groovy","${link}groovy","Gradle Groovy"))
+    out.push(tab(tool=="maven","${link}maven","Maven"))
+    let file = if tool=="kotlin" { "build.gradle.kts" } else { "build.gradle" }
+    out.push("</nav>")
+    if tool=="maven" { out.push("<p>In <code>pom.xml</code>, add this inside <code>&lt;repositories&gt;</code>.</p>") }
+    else { out.push("<p>In <code>$file</code>, merge these entries into your repositories.</p>") }
+    out.push(code_block(blocks,0,url,id))
+    out.push("<p>Add this inside <code>dependencies</code>.</p>")
+    out.push(code_block(blocks,1,url,id))
+    if app_kind(id)!="android" {
+        out.push("<p>The published 1.2.0 jar lacks the test switch and JavaFX watcher. For those features,
+            run <code>make client</code> in the Icebase source and use the <code>file:</code> URL of
+            <code>client/build/repo</code> in place of the repository URL above.</p>")
+    }
+    out.push("</section>")
+    out
+}
+
+fn connection_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs { Settings } {
+    let kind = app_kind(id)
+    if kind=="native" {
+        return "<section class=\"panel\"><h3>1. Connect your panic handler</h3>
+            <p>Send JSON to <code>POST ${html(url)}/</code> with <code>platform</code> set to <code>$id</code>.
+            Use the test below as a template. Set a fresh random 32 digit hex nonce for each report.
+            Send only a source file relative to the project. Leave out the panic message.</p></section>"
+    }
+    let out = build_steps(id,tool,blocks,url)
+    if kind=="android" {
+        out.push("<section class=\"panel\"><h3>2. Start reporting</h3><p>Use Android API 26 or later and declare
+            <code>android.permission.INTERNET</code>. In your Application, just after <code>super.onCreate()</code>,
+            pass the user’s saved choice as <code>consent</code>.</p>${code_block(blocks,2,url,id)}</section>")
+    } else {
+        out.push("<section class=\"panel\"><h3>2. Set the destination</h3>
+            <p>Set these variables where you start the app.</p>${code_block(blocks,2,url,id)}")
+        if kind=="server" { out.push("<p>Spring Boot and servlet containers start Icebase automatically. No code changes are needed.</p>") }
+        else {
+            out.push("<p>Put this first in <code>main</code>, before starting any UI.</p>${code_block(blocks,3,url,id)}")
+        }
+        out.push("<p>For each release set <code>ICEBASE_VERSION</code> and <code>ICEBASE_BUILD</code>.</p></section>")
+    }
+    out
+}
+
+fn report_step(id: str, tool: str, step: i32) -> str needs { Native } {
+    let rows = query(c"SELECT json_object('fp',issue_fingerprint) FROM reports WHERE platform=?1 ORDER BY id LIMIT 1",[id.clone()])
+    if rows.is_null() { return "" }
+    let fp = string(first_row(rows),"fp")
+    if full_id(fp) {
+        return "<section class=\"panel success\" id=\"check\"><h3>$step. It works</h3>
+            <a href=\"/admin?product=$id&amp;status=all&amp;build=&amp;issue=$fp\">Open the issue</a></section>"
+    }
+    "<section class=\"panel\" id=\"check\"><h3>$step. Waiting for the first report</h3>
+        <form action=\"/setup#check\">${hidden_input("app",id)}${hidden_input("tool",tool)}<button>Check again</button></form></section>"
+}
+
+fn setup_guide(v: Visit, id: str) -> http.Response needs { Settings, Native, std.sys.Env } {
+    if !product(id) { return http.Response.empty(404) }
+    if !fits(v.host,260,"$WORD.:-[]") { return http.Response.empty(400) }
+    let scheme = if v.secure { "https" } else { "http" }
+    let url = "$scheme://${v.host}"
+    let out = "<h2>Set up ${html(product_name(id))}</h2><p class=\"destination\"><code>${html(url)}</code> · App id <code>$id</code></p>"
+    if paused(id) {
+        out.push(notice("This app is paused. Resume it under Apps before sending a report."))
+        return settings_shell("Apps",out)
+    }
+    let host = std.text.ascii_lower_str(v.host)
+    let local = split_first(host,":").before
+    if one(local,"localhost localhost. 0.0.0.0") || local.starts_with("127.") || host.starts_with("[::1]") {
+        out.push(notice("This address works only on this computer. For a phone or another computer, open this guide at an HTTPS address the device can reach."))
+    } else if !v.secure {
+        out.push(notice("The client needs HTTPS outside this computer. Open this guide at the server’s HTTPS address."))
+    }
+    let tool = choice(v.params,"tool","kotlin groovy maven","kotlin")
+    let app = selected_example(id)
+    let blocks = example_blocks("$app/$tool")
+    if blocks.len()==0 { return unavailable() }
+    out.push(connection_steps(id,tool,blocks,url))
+    let native_app = app=="native"
+    let step = if native_app { 2i32 } else { 3i32 }
+    out.push("<section class=\"panel\"><h3>$step. Tell your users</h3><blockquote>
+        To help us fix problems, this app sends error types and code locations, the app version and details about the system.")
+    if app=="spring-boot" { out.push(" We count requests and failures without sending request paths.") }
+    if app=="android" { out.push(" Reports may include why Android stopped the app.") }
+    if !native_app { out.push(" Regular updates include a random session number and counts of crashes and freezes.") }
+    out.push(" Reports leave out your name and error messages. The server sees your IP address when the app connects.</blockquote></section>
+        <section class=\"panel\"><h3>${step+1}. Send a test crash</h3>")
+    if native_app || app=="android" {
+        out.push("<p>Run this in a terminal to test the server. It does not test the app on your device.</p>")
+    } else {
+        out.push("<p>Set this for one launch, then remove it. Icebase sends a sample without throwing an exception.</p>")
+    }
+    out.push(code_block(blocks,blocks.len()-1,url,id))
+    out.push("<p>The test appears as IcebaseTestCrash and does not add a crash to release counts.</p></section>")
+    if !database(REPORTS) { return unavailable() }
+    let status = report_step(id,tool,step+2)
+    if status=="" { return unavailable() }
+    out.push(status)
+    settings_shell("Apps",out)
+}

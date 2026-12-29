@@ -22,3 +22,11 @@ test "setup limits settings posts at the proxy" {
     assert config.contains("zone=icebase_login:1m rate=5r/m;")
     assert config.contains("zone=icebase_login burst=4 nodelay;")
 }
+
+test "suggested ids are valid even for punctuation, reserved names and long names" {
+    assert suggested_id("1. Paper & Kite 2")=="paper-kite-2"
+    assert suggested_id("All")=="my-all"
+    assert suggested_id("雪")=="my-app"
+    assert suggested_id("abcdefghijklmnopqrstuvwxyz12345 6789")=="abcdefghijklmnopqrstuvwxyz123456"
+    assert setting_error("kind","javafx")!=""
+}
