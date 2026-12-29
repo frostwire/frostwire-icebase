@@ -53,7 +53,7 @@ fn issue_list(rows: std.json.Value) -> str needs { Settings } {
     let comma = ""
     for row in elements(rows).view_of() {
         let r = title_report(row)
-        json.push("$comma{\"id\":${quoted(string(row,"id"))},\"title\":${quoted(copy_title(r,false))},\"raw_title\":${quoted(copy_title(r,true))}")
+        json.push("$comma{\"id\":${quoted(string(row,"id"))},\"title\":${quoted(issue_title(r,false))},\"raw_title\":${quoted(issue_title(r,true))}")
         for k in ["status", "occurrences", "first_seen", "last_seen", "builds", "platforms"] {
             let v = field(row, k)
             json.push(",\"$k\":")
@@ -73,7 +73,7 @@ fn issue_list(rows: std.json.Value) -> str needs { Settings } {
             json.push(",\"batches\":${number(row,"batches")}")
             json.push(",\"count\":${number(r,"count")}")
             for k in ["origin","source","level","template","location"] {
-                if has(r,k) { json.push(",\"$k\":${quoted(html(string(r,k)))}") }
+                if has(r,k) { json.push(",\"$k\":${quoted(string(r,k))}") }
             }
         }
         json.push(",\"os\":${os_list(row)}}")

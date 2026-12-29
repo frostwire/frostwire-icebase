@@ -116,15 +116,10 @@ fn stack_trace(r: std.json.Value) -> str needs { Settings } {
     out
 }
 
-fn copy_title(r: std.json.Value, raw: bool) -> str needs { Settings } {
-    let title = issue_title(r,raw)
-    if string(r,"report_type")=="log" { html(title) } else { title }
-}
-
 fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str needs { Settings } {
     let oldest = title_report(issue)
-    let out = copy_title(oldest,false)
-    let raw = copy_title(oldest,true)
+    let out = issue_title(oldest, false)
+    let raw = issue_title(oldest, true)
     if raw != out { out.push("\nEvent: $raw") }
     let status = status_label(string(issue,"status"))
     let count = number(issue, "occurrences")

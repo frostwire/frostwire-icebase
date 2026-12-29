@@ -71,7 +71,7 @@ fn watch_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) n
     if change && !r.check { watch_status(t.state.positions[i],r) }
 }
 
-fn watch_run(config: WatchSettings, move s: WatchState, check: bool, move parser: WatchParser) -> u8 needs { std.sys.Host, Native } {
+fn watch_run(config: WatchSettings, move s: WatchState, check: bool) -> u8 needs { std.sys.Host, Native } {
     let readers = Vec.new_linear<WatchReader>()
     let positions = Vec.new<u64>()
     for input in config.inputs {
@@ -81,7 +81,7 @@ fn watch_run(config: WatchSettings, move s: WatchState, check: bool, move parser
         readers.push_linear(WatchReader { bytes: std.bytes.Bytes.new(), preview: [], check: check })
     }
     let index = waiting(s)
-    let t = WatchTick { state: move s, index: move index, parser: move parser }
+    let t = WatchTick { state: move s, index: move index }
     let delay = 1u64
     let next = if t.state.flight { std.sys.Clock.now()+WATCH_SECOND } else { 0u64 }
     let result = 0u8
@@ -137,8 +137,7 @@ fn journal_probe(t: WatchTick, input: WatchInput, cursor: str) -> Option<str> ne
         }
         if std.bytes.find_byte_opt(data,10) is .Some(end) {
             if end>LOG_LINE_BYTES { break }
-            let parse = t.parser.parse
-            let row = parse(input,LogFrame {},data.view_of()[0..end],false,false)
+            let row = log_line(input.source,data.view_of()[0..end])
             std.sys.IoChild.abort(move child)
             if !watch_cursor(row.cursor) { return .None }
             return .Some(move row.cursor)

@@ -75,6 +75,12 @@ kind = "server"
         proc.wait(timeout=5)
 
 
+def listing(c, **filters):
+    result = c.rpc("tools/call", dict(name="list_issues", arguments=filters))
+    assert not result["isError"], result
+    return json.loads(result["content"][0]["text"])["issues"]
+
+
 def refusals(c):
     for headers in [{}, c.auth, {"Authorization": "Bearer " + OTHER},
                     dict(AUTH, authorization=AUTH["Authorization"])]:

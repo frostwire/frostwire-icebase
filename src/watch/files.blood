@@ -76,15 +76,28 @@ fn watch_close(mut r: WatchReader) needs { std.sys.Host } {
     r.complete=0
 }
 
-@derive(Copy)
-struct WatchParser { parse: fn(WatchInput,LogFrame,[u8],bool,bool) -> WatchResult }
-
 struct WatchTick {
-    parser: WatchParser,
     state: WatchState, index: std.Map<str,u64>, dirty: bool = false, busy: bool = false
 }
 
 struct WatchResult { step: LogStep, cursor: str = "", ignored: bool = false }
+
+// One line, or the end of a quiet moment, through the parser and the settings of its input.
+fn watch_parse(input: WatchInput, frame: LogFrame, raw: [u8], oversize: bool, idle: bool) -> WatchResult {
+    let line = if idle { LogLine {} } else if oversize { LogLine { lost:true } } else { log_line(input.source,raw) }
+    let step = log_step(frame,line,idle)
+    let ignored = false
+    if step.event is .Some(event) {
+        let kept = log_filter(event,input.words,input.warnings,.Some(input.ignore.clone()))
+        if kept.is_none() {
+            // The preview names what a phrase left out. A level that is off is not an entry at all.
+            kept=log_filter(event,input.words,input.warnings,.Some([]))
+            ignored=kept.is_some()
+        }
+        step.event=move kept
+    }
+    WatchResult { step: move step, cursor: line.cursor.clone(), ignored }
+}
 
 fn watch_emit(mut t: WatchTick, mut r: WatchReader, i: u64, result: WatchResult) needs { Native, std.sys.Random } {
     let step = result.step
@@ -105,9 +118,8 @@ fn watch_emit(mut t: WatchTick, mut r: WatchReader, i: u64, result: WatchResult)
 
 // The committed boundary lags the read head by the unfinished frame and partial line.
 fn watch_line(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, idle: bool) needs { Native, std.sys.Random, std.sys.Clock } {
-    let parse = t.parser.parse
     let end = if idle || r.oversize { 0u64 } else { r.bytes.len() }
-    let result = parse(input,r.frame,r.bytes.view_of()[0..end],!idle && r.oversize,idle).clone()
+    let result = watch_parse(input,r.frame,r.bytes.view_of()[0..end],!idle && r.oversize,idle).clone()
     watch_emit(mut t,mut r,i,result)
     r.frame=move result.step.frame
     if r.frame.kind!="" && r.frame.lines==1 {
@@ -239,34 +251,4 @@ fn file_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) ->
         t.busy=true
     }
     true
-}
-
-// Separate test entry point. No command or setting selects this parser.
-priv fn watch_sample(input: WatchInput, frame: LogFrame, raw: [u8], oversize: bool, idle: bool) -> WatchResult {
-    if idle { return WatchResult { step: LogStep {} } }
-    if oversize { return WatchResult { step: LogStep { lost: 1 } } }
-    if input.source=="journal" {
-        let cursor = std.json.Cursor.new(raw).field("__CURSOR") ?? return WatchResult { step: LogStep {} }
-        return WatchResult { step: LogStep { event: .Some(LogEvent { source: "journal", template: "job failed" }) }, cursor: cursor.as_str() ?? "" }
-    }
-    let text = raw.to_str() ?? ""
-    if text.starts_with("Traceback ") || (frame.kind=="held" && text=="  detail") {
-        let held = LogFrame { kind: "held", lines: frame.lines+1 }
-        return WatchResult { step: LogStep { frame: move held } }
-    }
-    if frame.kind=="held" {
-        if frame.lines>=LOG_ENTRY_LINES { return WatchResult { step: LogStep { lost: 1 } } }
-        return WatchResult { step: LogStep { event: .Some(LogEvent { source: "text", template: "final" }) } }
-    }
-    if !text.starts_with("ERROR ") { return WatchResult { step: LogStep {} } }
-    let event = LogEvent { source: input.source.clone(), template: log_scrub(text[6..text.len()]) }
-    let ignored = input.ignore.contains(event.template)
-    if !input.words { event.template="" }
-    WatchResult { step: LogStep { event: .Some(move event) }, ignored: ignored }
-}
-
-fn watch_fixture.main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, Native } {
-        watch_with(std.os.args(),.Some(WatchParser { parse: watch_sample }))?
-    }
 }

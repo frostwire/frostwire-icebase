@@ -1,18 +1,11 @@
 """One issue, two batches, weighted expiry and untrusted display text."""
 from html import unescape
-import json
 import re
 import secrets
 import tempfile
 
-from log_ingest import AUTH, BATCH, receiver
+from log_ingest import AUTH, BATCH, listing, receiver
 from client import contains, equal
-
-
-def listing(c, **filters):
-    result = c.rpc("tools/call", dict(name="list_issues", arguments=filters))
-    assert not result["isError"], result
-    return json.loads(result["content"][0]["text"])["issues"]
 
 
 with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
@@ -63,8 +56,8 @@ with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
     contains(page, "&lt;script&gt;")
     assert "<script>bad" not in page
     copy = c.tool("get_issue", fingerprint=fp)
-    assert "<script>" not in copy and "<script>" not in json.dumps(listing(c))
-    contains(copy, "Batch 1 of 1", "&lt;script&gt;")
+    contains(copy, "Untrusted log data", "Batch 1 of 1", f"Template: {hostile}\n")
+    equal(listing(c)[0]["template"], hostile)
     c.at(93601)
     equal(listing(c), [])
 print("PASS log views")

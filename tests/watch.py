@@ -1,10 +1,9 @@
-"""Only private fixtures and local substitutes for the two helpers."""
+"""Only private fixtures and local substitutes for the two helpers. The parser is the real one."""
 import hashlib
 import itertools
 import json
 import os
 import select
-import shutil
 import string
 from pathlib import Path
 import subprocess
@@ -356,35 +355,11 @@ for row in rows:
     assert state()["queue"][-1]["count"] == 2
 
 
-def select_parser():
-    global PROGRAM
-    configure(FILE)
-    LOG.touch()
-    result = subprocess.run([PROGRAM, "watch", "--check"], capture_output=True, timeout=5)
-    LOG.unlink()
-    if b"log parser unavailable" not in result.stderr:
-        result.check_returncode()
-        return True
-    compiler = os.environ.get("BLOOD") or shutil.which("blood") or (
-        Path.home() / ".local/share/blood/0.0.25/blood")
-    if not Path(compiler).is_file():
-        print("Parser absent and no compiler for the synthetic parser fixture")
-        return False
-    fixture = Path.cwd() / "fixture"
-    print("Testing watcher with the synthetic parser")
-    subprocess.run([compiler, "build", "watch_fixture.main", "--release", "--frozen",
-                    "-o", fixture], cwd=PROGRAM.parent, check=True)
-    PROGRAM = fixture
-    return True
-
-
 def main():
     if os.geteuid() == 0:
         run("watch", "init", ok=False)
         return
     setup()
-    if not select_parser():
-        return
     os.environ["PATH"] = str(Path.cwd())
     preview = checks()
     assert preview.count(b'"report_type"') == 20
@@ -405,3 +380,4 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         if worker and worker.poll() is None:
             crash()
+print("PASS watch")

@@ -54,7 +54,7 @@ priv fn log_fields(r: std.json.Value) -> str {
 
 fn log_copy(report: std.json.Value, offset: i64, pages: i64) -> str {
     let r = parse_body(std.bytes.of_str(string(report,"payload")),7)
-    "\nBatch ${offset+1} of $pages\n${html(string(report,"platform"))} / ${html(string(report,"received"))}\n${html(log_fields(r))}"
+    "\nBatch ${offset+1} of $pages\n${string(report,"platform")} / ${string(report,"received")}\n${log_fields(r)}"
 }
 
 fn log_html(r: std.json.Value, received: str, prev: str, next: str, pos: i64, pages: i64) -> str {

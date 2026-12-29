@@ -166,12 +166,6 @@ fn logs_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { std
 }
 
 fn watch_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError } {
-    // TODO(piece 2): supply .Some(WatchParser { parse: ... }) here. Adapt log_line,
-    // log_step and the input filter to WatchResult, including ignored previews and cursors.
-    watch_with(args,.None)?
-}
-
-fn watch_with(args: Vec<str>, move parser: Option<WatchParser>) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError } {
     if (std.os.current_euid() ?? 0u32)==0 { return fail_start("watch needs an unprivileged account")? }
     let action = args.get(1) ?? ""
     if args.len()>2 || (args.len()==2 && !one(action,"init --check")) { return fail_start("expected watch [init|--check]")? }
@@ -191,6 +185,5 @@ fn watch_with(args: Vec<str>, move parser: Option<WatchParser>) -> u8 needs { st
     if info.kind!=.Dir || info.mode & 63!=0 { return fail_start("expected private state directory")? }
     if action!="--check" { std.sys.Fs.lock(dir,.ExclusiveNonBlocking) ?? return fail_start("watch already running")? }
     let state = watch_load(config) ?? return fail_start("invalid watcher state")?
-    let .Some(parse) = move parser else { return fail_start("log parser unavailable in this build")? }
-    watch_run(config,move state,action=="--check",move parse)
+    watch_run(config,move state,action=="--check")
 }
