@@ -170,6 +170,40 @@ def run(folder, kind, artifact, freeze=False):
         stop(server)
 
 
+def desktop_checks(folder):
+    lib = folder / "build/install/demo/lib"
+    client, = lib.glob("icebase-client-*.jar")
+    fx = [p for p in lib.glob("javafx-*.jar") if p.stat().st_size > 1024]
+    classes = folder / "classes"
+    child = folder / "child"
+    subprocess.run(["javac", "-cp", lib / "*", "-d", classes, JAVA / "FxLauncher.java",
+                    JAVA / "SwingFreeze.java", JAVA / "FxChild.java"], check=True)
+    subprocess.run(["javac", "-cp", lib / "*", "-d", child, JAVA / "FxFreeze.java"], check=True)
+    manifest = folder / "manifest"
+    manifest.write_text("Implementation-Version: 3.7\n")
+    app = folder / "launcher.jar"
+    subprocess.run(["jar", "cfm", app, manifest, "-C", classes, "demo"], check=True)
+
+    def preview(*args):
+        env = dict(ENV, ICEBASE_PREVIEW="true", ICEBASE_APP="canvas", ICEBASE_STUCK_SECONDS="1",
+                   ICEBASE_URL="http://127.0.0.1:8788", ICEBASE_SPOOL=str(folder / "spool"))
+        log = subprocess.run(["java", *args], env=env, check=True, timeout=25,
+                             stderr=subprocess.PIPE, text=True).stderr
+        rows = [json.loads(line) for line in log.splitlines() if line.startswith('{"platform"')]
+        reports = [row for row in rows if "report_type" in row]
+        assert len(reports) == 1, log
+        return reports[0]
+
+    launch = preview("-Dicebase.test=true", "--module-path", os.pathsep.join(map(str, fx)),
+                     "--add-modules", "javafx.graphics", "-cp", f"{client}{os.pathsep}{app}", "demo.FxLauncher")
+    assert launch["app_version"] == "3.7", launch
+    for event, args in [("javafx.application.Platform.runLater", ["FxChild", child, *fx]),
+                        ("java.awt.event.InvocationEvent", ["SwingFreeze"])]:
+        row = preview("--limit-modules", "java.desktop,jdk.unsupported", "-cp",
+                      f"{client}{os.pathsep}{classes}", *args)
+        assert row["violation_class"] == event and "gc_count" not in row, row
+
+
 def reports(data):
     db = data / "icebase.sqlite3"
     if not db.exists():
@@ -190,4 +224,5 @@ if __name__ == "__main__":
                     run(folder, kind, artifact)
                     if kind == "javafx" and buildfile == "build.gradle.kts":
                         run(folder, kind, artifact, freeze=True)
+                        desktop_checks(folder)
     print("PASS all Java examples and JavaFX freeze")

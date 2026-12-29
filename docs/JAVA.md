@@ -95,11 +95,14 @@ fallback, cannot connect or gets a rejection. It never prints setting values.
 Start Icebase before building the UI. For JavaFX, put the call at the
 start of your launcher’s `main`, before `Application.launch` or
 `Platform.startup`. Use a desktop app id for both toolkits.
-Icebase finds JavaFX on the class path and calls only `Platform.runLater`.
+Icebase looks for JavaFX in the starting thread's context class loader
+and in the client's own loader. One extra daemon posts probes with
+`Platform.runLater` so a failed toolkit cannot stop crash reports.
 It never starts the toolkit. It retries until the UI thread answers, so a
 freeze before that first reply can be missed. The existing daemon samples
 late probes and stops probing when that thread dies. Both toolkits can
-run in one app.
+run in one app. Both keep watching without the `java.management` module,
+leaving out CPU and garbage collection figures.
 
 The server accepts the same `strictmode` and `watchdog` reports for both.
 For JavaFX the event is `javafx.application.Platform.runLater` and
@@ -277,7 +280,8 @@ From the checkout run `make fetch` once, then `make examples` with JDK 17
 or later, Python 3.9 or later and a graphical session. It builds the local
 jar, checks each marked region against this guide and runs every build
 against a temporary Icebase server. It checks the saved crash, visits
-each web endpoint and runs a separate JavaFX freeze test.
+each web endpoint. It checks the JavaFX launcher and tests Swing and
+JavaFX freezes without `java.management`, loading JavaFX in a child loader.
 
 This is outside `make gates` because it needs a display, builds 21 projects
 and downloads test tools and libraries from Maven Central. The Gradle

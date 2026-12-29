@@ -142,7 +142,8 @@ final class Config {
                 }
             } else {
                 for (StackTraceElement f : new Throwable().getStackTrace())
-                    if ("main".equals(f.getMethodName())) name = f.getClassName();
+                    if ("main".equals(f.getMethodName()) && !f.getClassName().startsWith("sun.launcher."))
+                        name = f.getClassName();
                 name = name.substring(name.lastIndexOf('/') + 1);
                 Package p = Class.forName(name, false, ClassLoader.getSystemClassLoader()).getPackage();
                 if (p != null) {

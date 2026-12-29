@@ -19,7 +19,8 @@ UNRELEASED
   - Icebase 1.2.0 cannot start a new folder made by this version of icebase run. Back up before upgrading
   - Delete expired reports in batches of 200 even when an issue count is too low
   - Apps shows the most recently inserted report for each app
-  - Icebase detects JavaFX freezes even when the toolkit starts later
+  - Icebase detects JavaFX freezes, keeps reporting if JavaFX fails to start and ignores an idle thread after exit
+  - Swing and JavaFX freeze reports work without java.management. JavaFX apps use the app version from the jar
   - Java can send a test crash with ICEBASE_TEST=true and gives one setup hint for a missing or wrong URL or app id
   - Try Spring Boot, servlets, Swing, JavaFX and command line programs with make examples
 

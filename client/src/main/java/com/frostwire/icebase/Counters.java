@@ -5,14 +5,18 @@ import java.util.*;
 
 final class Counters {
     private long collections, millis, process = -1, edt = -1;
+    private boolean gcAvailable;
     private int system = -1;
 
     Counters(Thread thread) {
-        for (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
-            collections += Math.max(0, gc.getCollectionCount());
-            millis += Math.max(0, gc.getCollectionTime());
-        }
-        if (thread != null) edt = ManagementFactory.getThreadMXBean().getThreadCpuTime(thread.getId());
+        try {
+            for (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
+                collections += Math.max(0, gc.getCollectionCount());
+                millis += Math.max(0, gc.getCollectionTime());
+            }
+            gcAvailable = true;
+            if (thread != null) edt = ManagementFactory.getThreadMXBean().getThreadCpuTime(thread.getId());
+        } catch (LinkageError | RuntimeException unavailable) { return; }
         try {
             com.sun.management.OperatingSystemMXBean os =
                 (com.sun.management.OperatingSystemMXBean)ManagementFactory.getOperatingSystemMXBean();
@@ -24,10 +28,12 @@ final class Counters {
 
     void append(Json json, Counters old, long elapsed) {
         Map<String,Object> values=new HashMap<>();
-        long window=Math.max(1,elapsed);
-        values.put("gc_window_ms",window);
-        values.put("gc_count",Math.max(0,collections-old.collections));
-        values.put("gc_time_ms",Math.min(window,Math.max(0,millis-old.millis)));
+        if (gcAvailable && old.gcAvailable) {
+            long window=Math.max(1,elapsed);
+            values.put("gc_window_ms",window);
+            values.put("gc_count",Math.max(0,collections-old.collections));
+            values.put("gc_time_ms",Math.min(window,Math.max(0,millis-old.millis)));
+        }
         cpu(values,"process_cpu_ms",old.process,process);
         cpu(values,"edt_cpu_ms",old.edt,edt);
         if (system>=0) values.put("system_cpu_pct",system);

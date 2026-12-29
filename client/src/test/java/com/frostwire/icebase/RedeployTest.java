@@ -2,6 +2,7 @@ package com.frostwire.icebase;
 
 import java.lang.ref.WeakReference;
 import java.net.*;
+import java.net.http.*;
 import java.nio.file.*;
 import java.util.*;
 import org.apache.catalina.*;
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RedeployTest extends LiveServer {
+    private final HttpClient client = HttpClient.newHttpClient();
+
     @Test void twoApplications() throws Exception {
         serve("server");
         System.setProperty("icebase.url",url);
@@ -27,12 +30,17 @@ class RedeployTest extends LiveServer {
             visit(server,"a");
             visit(server,"b");
             assertEquals(1,workers());
-            var old = undeploy(server,"a");
-            deploy(server,"a");
-            visit(server,"a");
-            visit(server,"b");
-            assertEquals(1,workers());
-            await(() -> { System.gc(); return old.get()==null; });
+            for (int i = 0; i < 5; i++) {
+                var old = undeploy(server,"a");
+                deploy(server,"a");
+                visit(server,"a");
+                visit(server,"b");
+                assertEquals(1,workers());
+                await(() -> { System.gc(); return old.get()==null; });
+            }
+            var a = undeploy(server,"a");
+            var b = undeploy(server,"b");
+            await(() -> { System.gc(); return a.get()==null && b.get()==null; });
         } finally {
             server.stop();
             server.destroy();
@@ -70,12 +78,13 @@ class RedeployTest extends LiveServer {
         return ref;
     }
 
-    private static void visit(Tomcat server,String name) throws Exception {
+    private void visit(Tomcat server,String name) throws Exception {
         var ctx = (Context)server.getHost().findChild("/"+name);
         ClassLoader loader = ctx.getLoader().getClassLoader();
         assertSame(loader,loader.loadClass(Icebase.class.getName()).getClassLoader());
         assertFalse(ctx.getServletContext().getFilterRegistrations().isEmpty());
-        URL url = new URL("http://127.0.0.1:"+server.getConnector().getLocalPort()+"/"+name+"/ok.txt");
-        try (var in = url.openStream()) { assertEquals("ok",new String(in.readAllBytes())); }
+        URI url = URI.create("http://127.0.0.1:"+server.getConnector().getLocalPort()+"/"+name+"/ok.txt");
+        var response = client.send(HttpRequest.newBuilder(url).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals("ok",response.body());
     }
 }
