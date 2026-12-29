@@ -58,15 +58,16 @@ per-input `warnings = "yes"`.
 | nginx | Date, time, bracket level, pid#tid, colon, optional *connection | One line for error, crit, alert, emerg or optional warn. Remove suffix starting at `, client:`. Skip access logs. |
 | rust | `[time ERROR app::index] message` or `time ERROR app::index: message` | ERROR or optional WARN, target and message. For JSON take level, target and one string message at root or under fields. |
 | rust | `thread 'main' panicked at src/x.rs:10:5:` | Error with file and line, omit column. Take inline or next-line detail, else “panicked”. Skip backtrace. |
-| journal | journalctl JSON, decimal PRIORITY 0–3, optionally 4 for selected units | Only string MESSAGE supplies words. Save __CURSOR locally. |
+| journal | journalctl JSON, decimal PRIORITY 0–3, optionally 4 for selected units | Read MESSAGE as a string or an array of bytes. Save __CURSOR locally. |
 | text | Standalone case-sensitive ERROR, FATAL, CRITICAL or panicked | One error per marked line. Strip prefix through marker, retaining panicked if present. Ignore ordinary cron output. |
 | text | `Traceback (most recent call last):` | One error from the final exception line only. Suppress markers inside the traceback. |
 
 Spawn `journalctl --follow --output=json --no-pager` with a fixed argument for each configured unit, or
 `--priority=err` for the system. For Rust units parse MESSAGE by Rust rules regardless of priority,
-including adjacent panic records. Bound JSON to depth 8 and 128 members. Reject malformed UTF-8 and
-duplicate keys. Hold incomplete lines until LF. Flush complete pending entries at the next boundary or
-after two idle seconds. Never join across files or units.
+including adjacent panic records. Bound JSON to depth 8 and 128 members, except that a journal
+MESSAGE byte array is bounded by the 64 KiB line limit. Reject duplicate keys. Decode malformed
+UTF-8 with replacement characters and mask each word containing one. Hold incomplete lines until LF.
+Flush complete pending entries at the next boundary or after two idle seconds. Never join across files or units.
 
 MySQL comes later. The first database is managed and has no local log. When a feed exists, parse its
 timestamp, thread, severity and subsystem, remove SQL and test against synthetic examples before adding a
@@ -206,7 +207,7 @@ without the final file line. Use empty strings for absent fields. Keep the line 
 | Threat | Control |
 |---|---|
 | Forged lines or instructions | Treat all log text as untrusted data, never instructions. Escape dashboard, Copy and MCP output. A forged header can inflate totals. |
-| File substitution | Refuse root. Trust only protected parent directories. Never follow a final symlink, including keys, state and siblings. Check the opened descriptor for a regular file. |
+| File substitution | Refuse root. Trust only protected parent directories, and for the settings, key and state only those of root or the watcher's account. Never follow a final symlink, including keys, state and siblings. Check the opened descriptor for a regular file. |
 | Key disclosure | Separate report key per app, read from a private file. Pipe headers to curl as for maps (`c/maps/upload.h:3–21`). No secrets in argv, logs or environment. Verify HTTPS, disable redirects and bound child time and output. |
 | Forged requests or floods | Authenticate against the app digest in constant time, rate-limit, validate every field and recompute grouping. Bind SQL values, check totals for overflow and return generic errors. |
 

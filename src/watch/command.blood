@@ -165,6 +165,15 @@ fn logs_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { std
     fail_start("expected logs add ID --key-out FILE [--config FILE]")?
 }
 
+// Who owns a folder can swap the files in it, whatever their own mode says.
+fn owned_files(config: WatchSettings) -> bool needs { Native } {
+    for path in [WATCH_CONFIG,WATCH_DIR,config.key_file.clone()] {
+        let ok = provide { std.mem.Arena } { Native.owned(std.ffi.CStr.from_str(path) ?? c"") }
+        if ok!=1 { return false }
+    }
+    true
+}
+
 fn watch_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError } {
     if (std.os.current_euid() ?? 0u32)==0 { return fail_start("watch needs an unprivileged account")? }
     let action = args.get(1) ?? ""
@@ -178,6 +187,7 @@ fn watch_command(args: Vec<str>) -> u8 needs { std.sys.Host, Native } fails { st
         return 0
     }
     let config = watch_settings(watch_text(WATCH_CONFIG,65536,false) ?? "") ?? return fail_start("invalid $WATCH_CONFIG")?
+    if !owned_files(config) { return fail_start("settings, state and key must belong to root or this account")? }
     if watch_key(config)=="" { return fail_start("expected a private report key file")? }
     let dir = std.sys.Fs.open(WATCH_DIR,.ReadNonBlockNoFollow) ?? return fail_start("run icebase watch init")?
     defer std.sys.Fs.close_quiet(move dir)

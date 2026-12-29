@@ -26,6 +26,7 @@ int icebase_health(int slot) { return 0; }
 int icebase_backup(const char *dest) { return 0; }
 int icebase_ready(int port) { return 0; }
 int icebase_probe(int port, const char *body, size_t n) { return 0; }
+int icebase_owned(const char *path) { return 1; }
 int icebase_root(const char *path, int lock) { return 0; }
 int icebase_inspect(const char *path, int op, unsigned char *out, size_t cap) { return -1; }
 int icebase_change(const char *path, int mode, int replace, const char *text, size_t len) { return 0; }

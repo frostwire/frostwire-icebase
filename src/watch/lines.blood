@@ -3,15 +3,15 @@ namespace icebase
 // The reader supplies one complete line without LF. Keep indentation for Python.
 fn log_line(source: str, line: [u8]) -> LogLine {
     if line.len()>LOG_LINE_BYTES { return LogLine { lost:true } }
-    let text = std.text.from_utf8_slice(line) ?? ""
+    let text = std.text.from_utf8_lossy(line)
     let s = text.trim()
     if s=="" { return LogLine { kind:"blank" } }
     match source {
         "php" => php_line(s,true)
         "nginx" => nginx_line(s)
         "text" => text_line(s,begins(text," \t"))
-        "journal" => log_json(source,line,true)
-        "rust" => if s.starts_with("{") { log_json(source,line,true) } else { rust_line(s) }
+        "journal" => log_json(source,std.bytes.of_str(text),true)
+        "rust" => if s.starts_with("{") { log_json(source,std.bytes.of_str(text),true) } else { rust_line(s) }
         _ => LogLine {}
     }
 }
@@ -113,6 +113,18 @@ priv fn nginx_line(s: str) -> LogLine {
         if fits(conn.before[1..conn.before.len()],20,DIGITS) { msg=conn.after.trim() }
     }
     let severity = if level.before=="warn" { "warning" } else { "error" }
+    // FastCGI leaves PHP's own quotes unescaped. Keep one diagnostic per nginx line.
+    let wrapper = "FastCGI sent in stderr: \""
+    if msg.starts_with(wrapper) {
+        msg=msg[wrapper.len()..msg.len()].clone()
+        if (try msg.rfind("\" while ")) is .Ok(end) { msg=msg[0..end].clone() }
+        if msg.len()>1 && (try msg.find_from("PHP message:",1)) is .Ok(next) {
+            msg=msg[0..next].trim()
+            if msg.ends_with(";") { msg=msg[0..msg.len()-1].trim() }
+        }
+        let inner = php_line(msg,false)
+        if inner.kind=="php" { return log_header("single","nginx",severity,inner.event.template,"") }
+    }
     log_header("single","nginx",severity,split_first(msg,", client:").before,"")
 }
 
@@ -197,19 +209,13 @@ priv fn text_line(s: str, indented: bool) -> LogLine {
     while i<s.len() {
         // Never start a message in the middle of a quoted value.
         let b = s.byte(i)
-        if b==34 || b==39 || b==96 {
-            i+=1
-            while i<s.len() {
-                let c = s.byte(i)
-                i+=1
-                if c==b { break }
-                if c==92 && i<s.len() { i+=1 }
-            }
-            continue
-        }
+        let close = log_quote_close(s,i)
+        if close!=0 { i=log_quote_end(s,i,close); continue }
         if !marker_char(b) { i+=1; continue }
         let start = i
-        while i<s.len() && marker_char(s.byte(i)) { i+=1 }
+        while i<s.len() && marker_char(s.byte(i)) && log_quote_close(s,i)==0 {
+            i+=std.text.decode_char(s,i).len
+        }
         let word = s[start..i]
         if !one(word,"ERROR FATAL CRITICAL panicked") { continue }
         let msg = if word=="panicked" { s[start..s.len()].clone() } else { s[i..s.len()].trim() }

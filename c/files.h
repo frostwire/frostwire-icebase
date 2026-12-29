@@ -12,6 +12,22 @@ struct change {
 static struct change changes[40];
 static int used;
 
+// Whether every folder on the way to a file, and the file, are root's or this account's.
+int icebase_owned(const char *path) {
+    char part[PATH_MAX];
+    size_t n = strlen(path);
+    struct stat st;
+    if (!n || n >= sizeof part || stat(*path=='/' ? "/" : ".",&st)) return 0;
+    for (size_t i = 1; ; i++) {
+        if (st.st_uid && st.st_uid != geteuid()) return 0;
+        if (i > n) return 1;
+        while (i < n && path[i] != '/') i++;
+        memcpy(part,path,i);
+        part[i] = 0;
+        if (lstat(part,&st)) return 0;
+    }
+}
+
 int icebase_root(const char *path, int lock) {
     testing = *path != 0;
     int base = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);

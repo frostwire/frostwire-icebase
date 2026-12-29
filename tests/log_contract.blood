@@ -186,3 +186,106 @@ test "logs require their own digest" {
     assert parse_settings("$app$digest").error!=""
     assert parse_settings("$logs$digest".replace("abc","ABC")).error!=""
 }
+
+test "log quotes in values" {
+    assert log_scrub("Duplicate entry 'D'Angelo Maria' for key 'n'")=="Duplicate entry {value} for key {value}"
+    assert log_scrub("Invalid password 'it's-my secret pass'")=="Invalid password {value}"
+    for value in ["“hidden words”","«hidden words»","‘hidden words’","„hidden words“","‹hidden words›"] {
+        assert log_scrub("worker’s input $value failed")=="worker’s input {value} failed"
+    }
+}
+
+test "log named people" {
+    assert log_scrub("Login failed for username: maria in room 7")=="Login failed for username: {value} in room {number}"
+    assert log_scrub("email: maria, user: lopez")=="email: {value}, user: {value}"
+    assert log_scrub("name: disk full")=="name: {value} full" && log_scrub("no such user: ")=="no such user:"
+}
+
+test "log labelled values" {
+    let failures = 0u64
+    for line in ["client_secret: ijklmnop","access_key: ijklmnop","X-Api-Key: abcdefghijklmno",
+        "Invalid API key: abcdefghijklmnopqrstuvw","Invalid password for user admin: correcthorse",
+        "password was correcthorse","token expired: abcdefghij","passwd=correct horse battery staple",
+        "nonce: abcdefgh","PHPSESSID=abcdefgh","mysql -u root -pcorrecthorse","--password correcthorse"] {
+        let clean = log_scrub(line)
+        if !clean.contains("{value}") || clean.contains("ijkl") || clean.contains("abcd") || clean.contains("correct")
+            || clean.contains("horse") || clean.contains("battery") || clean.contains("staple") { failures+=1 }
+    }
+    assert failures==0
+}
+
+test "log useful diagnostics" {
+    for line in ["password expired","token refresh failed","missing API key","Update failed because disk is full",
+        "Create directory failed","Failed to delete from cache","Failed to start mariadb.service",
+        "Failed to start php8.5-fpm.service - The PHP FastCGI Process Manager"] {
+        assert log_scrub(line)==line
+    }
+    assert log_scrub("Access denied for user 'x'@'y' (using password: YES)").starts_with("Access denied for user {value}@{value} (using password:")
+    assert !log_scrub("Failed to start job@hidden.timer").contains("hidden")
+    assert log_scrub("{closure}(): Argument #1 must be of type string").ends_with("(): Argument {value} must be of type string")
+    assert log_scrub("[db] disk full")=="{value} disk full"
+    for data in ["[1,2] hidden","[\"name\"] hidden","{\"id\":1} hidden"] { assert log_scrub(data)=="{value}" }
+    for sql in ["Update records SET hidden=1","create table hidden","delete from hidden","DROP hidden"] {
+        assert log_scrub(sql)=="{value}"
+    }
+}
+
+test "log SQLSTATE codes" {
+    for detail in ["[2002] Connection refused","[1040] Too many connections","[1045] Access denied for user"] {
+        let line = "Uncaught PDOException: SQLSTATE[HY000] $detail"
+        assert log_scrub(line)==line
+    }
+}
+
+test "log random private slots" {
+    let frames = ["Duplicate entry '%' for key 'id'","unknown account \"%\"","Bad input «%»","Lookup ‘%’ failed",
+        "Cannot open „%“","Invalid field ‹%›","User “%” disconnected","missing `%`","bad password '%'",
+        "Login failed for \"%\"","client_secret: %","access_key=%","X-Api-Key: %","Invalid API key: %",
+        "password was %","token expired: %","passwd=%","nonce: %","PHPSESSID=%","mysql -p%",
+        "fetch https://example.org/%","GET https://example.org/?q=%","redirect https://%/","upload https://example.org/#%",
+        "open /demo/%","read ../%/data","cannot write cache/%","[%] disk full","bad argument [%]","missing [%] entry"]
+    let seed = 37u64
+    for alphabet in ["b c j k q x z","Б Д Ж З Л Ц Ш","星 空 水 火 風 月 山","a b c 1 2 3 4"] {
+        let letters = alphabet.split(" ")
+        for i in 0..frames.len() {
+            for round in 0..10 {
+                let secret = ""
+                let offsets = Vec.new<u64>()
+                for j in 0..20 {
+                    seed=(seed*48271)%2147483647
+                    offsets.push(secret.len())
+                    if i<10 && j==5 { secret.push("'") }
+                    else if i<10 && j==10 { secret.push(" ") }
+                    else if i<10 && j==14 { secret.push("\"") }
+                    else { secret.push(letters[seed%letters.len()]) }
+                }
+                offsets.push(secret.len())
+                let clean = log_scrub(frames[i].replace("%",secret))
+                assert clean.len()<=200 && log_scrub(clean)==clean
+                for j in 0..17 { assert !clean.contains(secret[offsets[j]..offsets[j+4]]) }
+            }
+        }
+    }
+}
+
+test "log boundaries of structured values" {
+    assert log_scrub("invalid hidden.example.org-key: private")=="invalid {value}"
+    assert log_scrub("retry [123] failed")=="retry {value} failed"
+    assert log_scrub("SQLSTATE[HY000] [123456] failed")=="SQLSTATE[HY000] {value} failed"
+    assert log_scrub("data [true] hidden")=="data {value}"
+    assert log_scrub("data ['name'] hidden")=="data {value}"
+    assert log_scrub("Duplicate entry 'hidden 'more' private' for key 'n'")=="Duplicate entry {value} for key {value}"
+    assert log_scrub("Bad input \"hidden \"more\" private\" rejected")=="Bad input {value} rejected"
+    assert log_scrub("token expired: hidden extra")=="token {value}"
+}
+
+test "log attached brackets and mixed clauses" {
+    assert log_scrub("task[hidden words] failed")=="task{value} failed"
+    assert log_scrub("Array([key] => hidden)")=="Array{value}"
+    assert log_scrub("data [ null ] hidden")=="data {value}"
+    assert log_scrub("login user=hidden password was private words")=="login user={value} password {value}"
+    assert log_scrub("Delete FROM records WHERE id=hidden")=="{value}"
+    assert log_scrub("WITH private AS (SELECT hidden)")=="{value}"
+    assert log_scrub("WITH private")=="{value}"
+    assert log_scrub("password: YES)")=="password: {value})"
+}

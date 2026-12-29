@@ -17,6 +17,7 @@ extern service Native {
     fn ready(port: i32) -> i32 = "icebase_ready"
     fn probe(port: i32, body: [u8]) -> i32 = "icebase_probe"
     fn root(path: std.ffi.CStr, lock: i32) -> i32 = "icebase_root"
+    fn owned(path: std.ffi.CStr) -> i32 = "icebase_owned"
     fn inspect(path: std.ffi.CStr, op: i32, mut out: [u8]) -> i32 = "icebase_inspect"
     fn change(path: std.ffi.CStr, mode: i32, replace: i32, data: [u8]) -> i32 = "icebase_change"
     fn complete(commit: i32) -> i32 = "icebase_complete"

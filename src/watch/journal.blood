@@ -1,7 +1,6 @@
 namespace icebase
 
-// Validate ignored subtrees too. Count object members and array elements
-// together so a journal byte array cannot bypass the budget.
+// Count members even in ignored subtrees. Only a journal MESSAGE may use the line budget.
 priv struct LogFields {
     members: u64 = 0
     cursor: str = ""
@@ -47,7 +46,19 @@ priv fn log_value(mut input: std.json.Pull, mut fields: LogFields, depth: u64, s
         let key = std.json.key_str(raw)?
         if fields.members>128 || !seen.insert(key.clone()) { return false }
         if scope=="root" && one(key,"MESSAGE PRIORITY __CURSOR") { fields.journal=true }
-        if input.peek_kind()?!=.Str {
+        let kind = input.peek_kind()?
+        if scope=="root" && key=="MESSAGE" && kind==.Array {
+            let bytes = std.bytes.Bytes.new()
+            input.enter_array()?
+            while input.next_elem_kind()?.is_some() {
+                let byte = input.read_u64()?
+                if byte>255 || bytes.len()>=LOG_LINE_BYTES { return false }
+                bytes.push_byte(byte.to_u8())
+            }
+            fields.body=std.bytes.Bytes.into_str_lossy(move bytes)
+            continue
+        }
+        if kind!=.Str {
             let child = if scope=="root" && key=="fields" { "fields" } else { "" }
             if !log_value(mut input,mut fields,depth+1,child)? { return false }
             continue
