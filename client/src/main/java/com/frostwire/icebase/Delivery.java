@@ -52,6 +52,8 @@ final class Delivery {
         catch (Exception ignored) { return false; }
     }
 
+    long deadline() { return preview ? Long.MAX_VALUE : nextSend; }
+
     void send(long now) {
         if (preview || now < nextSend) return;
         try {

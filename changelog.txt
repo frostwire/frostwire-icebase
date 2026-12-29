@@ -1,5 +1,7 @@
 UNRELEASED
 
+  - Android sends a heartbeat every four minutes during quiet background work and sleeps between beats.
+  - Android gives heartbeats more time on slow links when no main thread probe is running.
   - Android skips routine low-memory exits of cached or gone processes.
   - Upload private R8 maps on Linux or macOS to read Android stacks and group crashes by the original code.
   - Paused apps refuse map uploads. Pausing or removing an app or changing its kind or build rule stops an unfinished upload.

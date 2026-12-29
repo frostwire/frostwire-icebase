@@ -74,7 +74,6 @@ final class AndroidRuntime implements Application.ActivityLifecycleCallbacks, Mo
             if (tag!=null) core.tag(tag);
             if (options.maps) core.mapField=Wire.MAP_FIELD;
             options.declarations.forEach(core::declare);
-            if (Build.VERSION.SDK_INT<30) watch=new MainWatch();
             if (!closed) {
                 boolean initial=enabled;
                 core.enabled(initial).install();
@@ -98,6 +97,8 @@ final class AndroidRuntime implements Application.ActivityLifecycleCallbacks, Mo
 
     @Override public String osVersion() { return String.valueOf(Build.VERSION.SDK_INT); }
     @Override public boolean active() { return enabled && failure==null && state.active(); }
+    @Override public boolean foreground() { return state.foreground(); }
+    @Override public boolean probing() { return Build.VERSION.SDK_INT<30 && foreground(); }
     @Override public boolean rotate() { return state.takeRotation(); }
     void changeConsent(boolean on) {
         enabled=on;
@@ -117,7 +118,8 @@ final class AndroidRuntime implements Application.ActivityLifecycleCallbacks, Mo
             scanned=true;
             try { Exits.scan(app,history,config,reporter,start); } catch (Throwable ignored) {}
         }
-        if (watch!=null) watch.check(active() && state.foreground());
+        if (watch==null && probing()) watch=new MainWatch();
+        if (watch!=null) watch.check(active() && foreground());
         return watch==null ? 1000 : 250;
     }
     @Override public void close() {

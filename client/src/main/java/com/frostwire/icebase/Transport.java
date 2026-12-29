@@ -64,13 +64,32 @@ final class Transport {
             current = raw;
             if (cancelled || config.mobile!=null && !config.mobile.active()) return false;
             String address = !secure && "localhost".equalsIgnoreCase(host) ? "127.0.0.1" : host;
-            raw.connect(new InetSocketAddress(address, port), 800);
-            raw.setSoTimeout(800);
+            // A heartbeat can wait longer when there is no main-loop probe.
+            // Share the allowance across connect, TLS and the first response byte.
+            boolean slow=beat && config.mobile!=null && !config.mobile.probing();
+            long deadline=Reporter.now()+5000;
+            raw.connect(new InetSocketAddress(address, port), slow ? remaining(deadline) : 800);
+            raw.setSoTimeout(slow ? remaining(deadline) : 800);
             try (Socket s = secure ? tls(raw, host, port) : raw) {
                 s.getOutputStream().write(req);
-                return accepted(new BufferedInputStream(s.getInputStream()), beat ? 200 : 202);
+                BufferedInputStream in=new BufferedInputStream(s.getInputStream());
+                if (slow) {
+                    s.setSoTimeout(remaining(deadline));
+                    in.mark(1);
+                    if (in.read()<0) return false;
+                    in.reset();
+                    // Keep the original limits on slow or incomplete headers and bodies.
+                    s.setSoTimeout(800);
+                }
+                return accepted(in, beat ? 200 : 202);
             }
         } finally { current = null; }
+    }
+
+    private static int remaining(long deadline) throws SocketTimeoutException {
+        long left=deadline-Reporter.now();
+        if (left<=0) throw new SocketTimeoutException();
+        return (int)left;
     }
 
     private static Socket tls(Socket raw, String host, int port) throws IOException {

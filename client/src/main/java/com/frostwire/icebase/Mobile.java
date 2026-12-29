@@ -4,6 +4,8 @@ package com.frostwire.icebase;
 interface Mobile {
     String osVersion();
     boolean active();
+    boolean foreground();
+    boolean probing();
     boolean rotate();
     long tick(Reporter reporter, Config config);
     void clear();

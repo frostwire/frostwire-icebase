@@ -40,6 +40,32 @@ class TransportTest {
         return new String(chars);
     }
 
+    @Test void slowAndroidHeartbeat() throws Exception {
+        options.mobile = new Mobile() {
+            public String osVersion() { return "36"; }
+            public boolean active() { return true; }
+            public boolean foreground() { return false; }
+            public boolean probing() { return false; }
+            public boolean rotate() { return false; }
+            public long tick(Reporter reporter, Config config) { return 1000; }
+            public void clear() {}
+            public void consent(boolean on) {}
+            public void close() {}
+        };
+        Transport transport = new Transport(new Config(options));
+        CompletableFuture<Boolean> result = CompletableFuture.supplyAsync(() -> {
+            try { return transport.post("{}", true); }
+            catch (IOException e) { throw new CompletionException(e); }
+        });
+        try (Socket s = server.accept()) {
+            assertEquals("{}", request(s));
+            Thread.sleep(1700);
+            assertFalse(result.isDone());
+            s.getOutputStream().write("HTTP/1.0 200 OK\r\nContent-Length: 17\r\n\r\n{\"accepted\":true}".getBytes(US_ASCII));
+            assertTrue(result.get(2, SECONDS));
+        }
+    }
+
     @Test void hangingServerDoesNotBlockCallers() throws Exception {
         options.install();
         try (Socket s = server.accept()) {

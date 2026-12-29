@@ -20,7 +20,7 @@ final class Reporter {
     private volatile byte[][] reserve = reserve();
     private volatile boolean enabled, closing, purge, exiting;
     private final AtomicReference<Throwable> emergency = new AtomicReference<>();
-    private long nextBeat = Long.MIN_VALUE, nextProbe = Long.MIN_VALUE;
+    private long lastBeat = Long.MIN_VALUE, nextProbe = Long.MIN_VALUE;
     private SwingWatch swing;
     private boolean watching;
     private ServerEvents events;
@@ -190,7 +190,7 @@ final class Reporter {
                 if (config.mobile!=null) config.mobile.clear();
                 crashes.reset();
                 stalls.reset();
-                nextBeat = Long.MIN_VALUE;
+                lastBeat = Long.MIN_VALUE;
                 swing = null;
                 jvm = null;
                 if (resources != null) resources.tick(now(),true,events);
@@ -205,8 +205,7 @@ final class Reporter {
                 if (jvm != null) try { jvm.arm(); } catch (Throwable ignored) { jvm = null; }
                 long delay=100;
                 if (config.mobile!=null) {
-                    delay=enabled ? config.mobile.tick(this,config) : Long.MAX_VALUE;
-                    if (!config.mobile.active()) delay=Long.MAX_VALUE;
+                    delay=enabled ? mobileDelay(now()) : Long.MAX_VALUE;
                 }
                 t = batch.poll(delay, TimeUnit.MILLISECONDS);
                 if (jvm != null && enabled && !purge) try {
@@ -284,12 +283,29 @@ final class Reporter {
             crashes.count = stalls.count = 0;
     }
 
-    private void tick(long now) {
+    // Keep the normal minute deadline for new counts. Only quiet service
+    // sessions can wait four minutes between live updates.
+    private long beatDeadline() {
+        if (lastBeat==Long.MIN_VALUE) return Long.MIN_VALUE;
+        boolean quiet=config.mobile!=null && !config.mobile.foreground()
+            && crashes.count==0 && stalls.count==0 && external.get()==0;
+        return lastBeat + (quiet ? 240000 : 60000);
+    }
+
+    long mobileDelay(long now) {
+        long poll=config.mobile.tick(this,config);
+        if (!config.mobile.active()) return Long.MAX_VALUE;
+        if (config.mobile.foreground()) return poll;
+        long due=Math.min(beatDeadline(),delivery.deadline());
+        return due<=now ? 0 : due-now;
+    }
+
+    void tick(long now) {
         if (config.mobile!=null) {
             if (!config.mobile.active()) return;
             if (config.mobile.rotate()) {
                 wire.rotate();
-                nextBeat=Long.MIN_VALUE;
+                lastBeat=Long.MIN_VALUE;
                 stalls.reset();
                 crashes.reset();
             }
@@ -315,8 +331,8 @@ final class Reporter {
                 if (json != null && stalls.admit(now, swing.key())) store(json);
             } catch (Throwable ignored) { nextProbe = now + 30000; }
         }
-        if (now >= nextBeat && enabled && !purge && !closing) {
-            nextBeat = now + 60000;
+        if (now >= beatDeadline() && enabled && !purge && !closing) {
+            lastBeat = now;
             heartbeat();
             if (reserve == null) reserve = reserve();
         }

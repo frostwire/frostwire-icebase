@@ -34,16 +34,28 @@ Review every text value for private data.
 
 ## What users can choose
 
-> Send anonymous crash and freeze reports to help improve the app.
-> Reports include code locations, app and system versions, basic resource
-> information and why Android stopped the app. While the app is active,
-> a random session number helps count sessions. You can turn this off
-> at any time and clear reports waiting on this device.
+> Help improve the app by sending error, crash, freeze and process exit
+> reports. Each report includes the app ID, version and build, a random
+> report number, report type and format version, Android API and Java
+> versions, processor count, memory range and time since reporting began.
+> It can include error and cause names, a missing class or memory error
+> category, code locations (classes, methods and line numbers), freeze
+> type and counts, and why Android stopped the app and its priority.
+> Native crashes can include library and function names, build IDs and
+> code offsets. A code map ID may help identify the original code.
+>
+> While you use the app or it runs a background job, it also sends a
+> regular message with the app ID, version and build, a random number
+> for this session and counts of crashes and freezes. This helps count
+> active sessions and how often problems occur. The receiving server
+> always sees the sender's IP address. You can turn reporting off at
+> any time and clear reports waiting on this device.
 
 Save the choice in the app and call `IcebaseAndroid.setEnabled(choice)`
 when it changes. Disabled startup and opt-out discard queued reports and
 the local exit record. A fresh opt-in begins a new window. Reports already
-delivered cannot be recalled. Include any additional fields in your notice.
+delivered cannot be recalled. Name any tags, custom event labels, measurements
+and additional fields your app sends in the notice. Remove unused options.
 
 ## What goes over the wire
 
@@ -162,8 +174,46 @@ and short interruptions as new sessions, even if Android keeps a process
 cached for days. The next active period gets a fresh random in-memory ID.
 Use `IcebaseAndroid.working(true)` at foreground service start and
 `working(false)` when the last job finishes. While an activity is started
-or work continues, the daemon can send queued reports and one heartbeat
-per minute. Otherwise it waits without an alarm or wake lock.
+or work continues, the daemon can send queued reports. With neither,
+it waits without an alarm or wake lock.
+
+The first heartbeat starts the live count. With a started activity it
+repeats every minute. With work alone it repeats about every four minutes.
+The server counts a session as live for five minutes after a beat. Sleep
+or a lost message can leave a gap. Starting an activity wakes the reporter
+and restores the minute schedule without changing the session ID.
+
+The server learns about crashes and freezes from heartbeat counts.
+Pending counts keep the one-minute deadline from the last beat, even
+during background work. Counts clear on success. Only events counted
+before a successful beat can affect that session's rates. A fatal crash
+saved for the next start cannot update the old session.
+
+In the background the crash handler still saves exceptions. The app
+can report errors and stalls. There is no live freeze check on a service
+or background thread. On API 26 to 29 the main thread probe runs only
+with a started activity. From API 30 Android can supply past ANRs at
+the next start. A quiet service waits for the next beat, a state change,
+a report or a queued retry.
+
+When no main thread probe is running, a heartbeat allows about five
+seconds to connect and start receiving a reply. Reports and beats during
+a live probe keep the short 800 ms socket timeouts. A slow exchange can
+delay the reporter. The crash handler never waits for the network.
+
+### Cost of one quiet service hour
+
+| Android | Reporter wake-ups before | After | Connections before | After |
+|---|---:|---:|---:|---:|
+| API 26 | 14,400 | 15 | 60 | 15 |
+| API 36 | 3,600 | 15 | 60 | 15 |
+
+We advanced a simulated hour by each requested wait in Robolectric,
+with continuous work, no activity, no reports and successful replies.
+We counted reporter cycles and TCP connections accepted by one local
+HTTP listener. Each HTTPS post also opens one connection. These figures
+measure the schedule, not phone wake-ups or battery use.
+
 Active traffic can use metered data. With only INTERNET the adapter
 doesn't query network cost. The destination can see the network address.
 Check proxy logging.
