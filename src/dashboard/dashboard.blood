@@ -116,9 +116,9 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let url = filters_url(platform,status,build,os,kind)
     let logs = app_kind(platform)=="logs"
     if logs {
-        f.origin=log_filter(args,"origin")
-        f.source=log_filter(args,"source")
-        f.level=log_filter(args,"level")
+        f.origin=log_choice(args,"origin")
+        f.source=log_choice(args,"source")
+        f.level=log_choice(args,"level")
         url.push(log_params(args))
     }
     if offset > 0 { url.push("&page=$num") }

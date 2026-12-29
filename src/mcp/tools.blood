@@ -53,7 +53,7 @@ fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
         return invalid_arg("invalid server report kind")
     }
     for key in ["origin","source","level"] {
-        if has(args,key) && (log_filter(args,key)=="" || (has(args,"product") && app_kind(string(args,"product"))!="logs")) {
+        if has(args,key) && (log_choice(args,key)=="" || (has(args,"product") && app_kind(string(args,"product"))!="logs")) {
             return invalid_arg("invalid log filter")
         }
     }

@@ -1,6 +1,6 @@
 namespace icebase
 
-fn log_filter(args: std.json.Value, key: str) -> str {
+fn log_choice(args: std.json.Value, key: str) -> str {
     let value = string(args,key)
     let valid = match key {
         "origin" => fits(value,40,"$WORD-")
@@ -13,7 +13,7 @@ fn log_filter(args: std.json.Value, key: str) -> str {
 fn log_params(args: std.json.Value) -> str {
     let out = ""
     for key in ["origin","source","level"] {
-        let value = log_filter(args,key)
+        let value = log_choice(args,key)
         if value!="" { out.push("&$key=$value") }
     }
     out
