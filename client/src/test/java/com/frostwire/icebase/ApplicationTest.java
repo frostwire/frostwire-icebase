@@ -76,6 +76,11 @@ class ApplicationTest extends LiveServer {
         }
     }
 
+    @Test void singleIdentifierCanLeaveAsMissingClass() {
+        String json = new Wire(new Config(options().app("app"))).crash(new ClassNotFoundException("ExampleIdentifier"));
+        assertTrue(json.contains("\"missing_class\":\"ExampleIdentifier\""));
+    }
+
     @Test void fatalReplay() throws Exception {
         serve();
         options().tag("dev").install();

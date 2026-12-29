@@ -1,6 +1,7 @@
 UNRELEASED
 
   - Add an app by name and follow a setup guide with your server address, build tool and a test crash that links to the issue.
+  - Test launches send only the sample report and leave session counts and crash-free and freeze-free rates unchanged.
   - Android sends a heartbeat every four minutes during quiet background work and sleeps between beats.
   - Android retries a missed background heartbeat after a minute and wakes the reporter after startup.
   - Android gives heartbeats and queued reports more time on slow links when no main thread probe is running.

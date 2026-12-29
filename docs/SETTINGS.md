@@ -13,8 +13,8 @@ Choose **Add app** to see the server address and id. Use the id as `platform`
 on reports and heartbeats and as `product` in MCP and dashboard queries.
 You can return to that page with **Setup** beside the app. Open it through
 the public HTTPS address for apps on other devices. After sending a test,
-choose **Check again**. The link opens the first report’s issue for this
-app, even if the report arrived before you opened the guide. Android and
+choose **Check again**. The link opens the first issue reported since you
+opened the guide. Older reports are shown separately. Android and
 native examples test the server with curl. They do not check delivery
 from a device.
 

@@ -129,6 +129,7 @@ def run(folder, kind, artifact, freeze=False):
         env["ICEBASE_SPOOL"] = str(data / "spool")
         command = ["java", "-Djava.io.tmpdir=" + str(data)]
         if freeze:
+            del env["ICEBASE_TEST"]
             env["ICEBASE_STUCK_SECONDS"] = "1"
             command += ["-cp", artifact, JAVA / "FxFreeze.java"]
         elif isinstance(artifact, Path):
@@ -155,12 +156,15 @@ def run(folder, kind, artifact, freeze=False):
                     if not freeze:
                         assert "Hello" in log.read_text().splitlines()
                 rows = reports(data)
-                assert len(rows) == (2 if freeze else 1), rows
-                assert rows[0]["exception_class"] == "IcebaseTestCrash" and rows[0]["platform"] == options["ICEBASE_APP"]
+                assert len(rows) == 1, rows
+                row, = rows
+                assert row["platform"] == options["ICEBASE_APP"]
                 if freeze:
-                    assert rows[1]["report_type"] == "strictmode"
-                    assert rows[1]["violation_class"] == "javafx.application.Platform.runLater"
-                    assert any(frame["method"] == "freeze" for frame in rows[1]["stack_frames"])
+                    assert row["report_type"] == "strictmode"
+                    assert row["violation_class"] == "javafx.application.Platform.runLater"
+                    assert any(frame["method"] == "freeze" for frame in row["stack_frames"])
+                else:
+                    assert row["exception_class"] == "IcebaseTestCrash" and row["stack_frames"] == []
             except Exception:
                 print(log.read_text())
                 raise

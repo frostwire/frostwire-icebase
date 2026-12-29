@@ -63,7 +63,7 @@ final class Reporter {
 
     void fatal(Throwable t) throws Exception {
         Object generation = queue;
-        if (!enabled || closing || t==null) return;
+        if (config.test || !enabled || closing || t==null) return;
         String json = minimal.pick(t);
         if (json!=null) reserve = null;
         else {
@@ -246,6 +246,10 @@ final class Reporter {
                 } catch (Throwable ignored) {}
             } else if (t == null) t = batch.poll();
             if (batch != queue) return true;
+            if (config.test) {
+                if (testPending && enabled && !purge && (!closing || exiting)) sendTest();
+                return !closing;
+            }
             if (enabled && t instanceof Throwable) capture((Throwable)t);
             if (enabled && t instanceof Stall) {
                 String json = ((Stall)t).encode(wire,stalls);
@@ -254,7 +258,7 @@ final class Reporter {
             if (closing) {
                 if (queue.isEmpty() && emergency.get() == null && !purge) {
                     if (enabled && exiting) {
-                        send(now());
+                        delivery.send(now());
                         if (resources != null || crashes.count + stalls.count + external.get() > 0) heartbeat();
                     }
                     return false;
@@ -304,9 +308,7 @@ final class Reporter {
         return () -> config.optional.enrich(base);
     }
 
-    private void send(long now) {
-        delivery.send(now);
-        if (!testPending || !enabled || purge || !queue.isEmpty() || emergency.get() != null) return;
+    private void sendTest() {
         testPending = false;
         if (!System.getProperties().replace(TEST_STATE,"pending","sent")) return;
         // A test gets one attempt and no space in either queue.
@@ -387,7 +389,7 @@ final class Reporter {
             heartbeat();
             if (reserve == null) reserve = reserve();
         }
-        if (enabled && !purge && !closing) send(now);
+        if (enabled && !purge && !closing) delivery.send(now);
         // Network delays on our one daemon are not process stalls.
         long elapsed = now() - now;
         if (swing != null) swing.excludeWait(elapsed);

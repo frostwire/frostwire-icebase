@@ -16,8 +16,9 @@ It already works for FrostWire, written in PHP. This project is the rewrite in
    ([PARITY.md](PARITY.md)). It opens the existing databases without a migration.
 2. **Installed with one command**, on a small server, next to whatever runs there already.
 3. **Far fewer resources**: one process, no PHP, no Redis. We publish measurements, not guesses.
-4. **Private by design.** No IP addresses, user agents, device or installation identifiers, logs or
-   exception messages. Reports with unknown fields are refused, so a client can't send them by accident.
+4. **Private by design.** No IP addresses, user agents, device or installation identifiers or logs.
+   For a missing class, the app may send the full error message as the class name if it fits the class name format and has at most 200 characters. It sends no other error messages.
+   Reports with unknown fields are refused, so a client can't send them by accident.
 
 ## Parts
 
@@ -302,7 +303,7 @@ running instances. The heartbeat carries only totals for the last minute.
   minute, and equal errors are counted instead of being sent again
 - No dependencies, and no bytecode is changed; the agent only starts the library
 - Java 8 and later for the core, as many company servers still run it
-- Exception messages are never sent: they often hold names, SQL and tokens. Only classes and frames
+- See [the Java privacy notice](JAVA.md#tell-users-and-provide-a-switch) for the missing class rule.
 - `ICEBASE_PREVIEW=true` logs the exact JSON instead of sending it
 - Desktop applications should tell their users and offer a switch; the documentation has a text for it
 

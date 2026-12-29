@@ -10,9 +10,13 @@ class SetupTest extends LiveServer {
     private static final String NOTICE = "Icebase: ICEBASE_TEST is on. Turn it off after checking the dashboard.";
 
     static class Demo {
-        public static void main(String[] args) {
+        public static void main(String[] args) throws Exception {
             Icebase.start();
             Icebase.start();
+            if (Boolean.getBoolean("exercise")) {
+                Icebase.report(new IllegalStateException());
+                Thread.sleep(1000);
+            }
         }
     }
 
@@ -86,6 +90,14 @@ class SetupTest extends LiveServer {
             assertTrue(log.contains("ICEBASE_APP"),log);
             assertFalse(log.contains("PRIVATE"),log);
         }
+    }
+
+    @Test void testLaunchSendsOnlyTheSample() throws Exception {
+        serve();
+        run("-Dicebase.url="+url,"-Dicebase.app=app","-Dexercise=true");
+        assertTrue(reports().contains("IcebaseTestCrash"),reports());
+        assertEquals("",query("release-metrics","SELECT platform,crashed,stalled FROM session_hours"));
+        assertEquals("1",query("icebase","SELECT count(*) FROM reports"));
     }
 
     @Test void oneTestOnImmediateExit() throws Exception {

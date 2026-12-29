@@ -12,9 +12,18 @@ fn own_function(r: std.json.Value) -> str needs { Settings } {
     ""
 }
 
+fn test_report(r: std.json.Value) -> bool {
+    if string(r,"report_type")!="crash" { return false }
+    let stack = field(r,"stack_frames")
+    if !stack.is_array() || stack.len()!=0 { return false }
+    return string(r,"exception_class")=="IcebaseTestCrash"
+        || (string(r,"panic_file")=="IcebaseTestCrash.rs" && number(r,"panic_line")==0)
+}
+
 fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
     let kind = string(r, "report_type")
     let platform = string(r, "platform")
+    if test_report(r) { return "test|$platform" }
     if kind=="process_exit" { return exit_key(r) }
     let key = "$kind|$platform|"
     if app_kind(platform)=="native" {

@@ -38,11 +38,12 @@ Review every text value for private data.
 > reports. Each report includes the app ID, version and build, a random
 > report number, report type and format version, Android API and Java
 > versions, processor count, memory range and time since reporting began.
-> It can include error and cause names, a missing class or memory error
+> It can include error and cause names, a memory error
 > category, code locations (classes, methods and line numbers), freeze
 > type and counts, and why Android stopped the app and its priority.
 > Native crashes can include library and function names, build IDs and
 > code offsets. A code map ID may help identify the original code.
+> For a missing class, the app may send the full error message as the class name if it fits the class name format and has at most 200 characters. It sends no other error messages.
 >
 > While you use the app or it runs a background job, it also sends a
 > regular message with the app ID, version and build, a random number

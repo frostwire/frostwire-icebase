@@ -51,7 +51,13 @@ fn code_block(blocks: Vec<str>, index: u64, url: str, id: str) -> str {
 }
 
 fn build_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs { Settings } {
-    let out = "<section class=\"panel\"><h3>1. Add the library</h3><nav class=\"filters\">"
+    let out = "<section class=\"panel\"><h3>1. Add the library</h3>"
+    if app_kind(id)!="android" {
+        out.push("<p>First run <code>make client</code> in the Icebase source checkout. The published jar lacks the test switch and JavaFX watcher.
+            Replace the Icebase repository URL below with the absolute <code>file:</code> URL of <code>client/build/repo</code>.
+            Use a fresh dependency cache if you already downloaded this version.</p>")
+    }
+    out.push("<nav class=\"filters\">")
     let link = "/setup?app=$id&amp;tool="
     out.push(tab(tool=="kotlin","${link}kotlin","Gradle Kotlin"))
     out.push(tab(tool=="groovy","${link}groovy","Gradle Groovy"))
@@ -63,11 +69,6 @@ fn build_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs { Se
     out.push(code_block(blocks,0,url,id))
     out.push("<p>Add this inside <code>dependencies</code>.</p>")
     out.push(code_block(blocks,1,url,id))
-    if app_kind(id)!="android" {
-        out.push("<p>The published 1.2.0 jar lacks the test switch and JavaFX watcher. For those features,
-            run <code>make client</code> in the Icebase source and use the <code>file:</code> URL of
-            <code>client/build/repo</code> in place of the repository URL above.</p>")
-    }
     out.push("</section>")
     out
 }
@@ -78,7 +79,9 @@ fn connection_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs
         return "<section class=\"panel\"><h3>1. Connect your panic handler</h3>
             <p>Send JSON to <code>POST ${html(url)}/</code> with <code>platform</code> set to <code>$id</code>.
             Use the test below as a template. Set a fresh random 32 digit hex nonce for each report.
-            Send only a source file relative to the project. Leave out the panic message.</p></section>"
+            Send a project-relative Rust path ending in <code>.rs</code>, such as <code>src/main.rs</code>.
+            Use at most 160 characters and 13 parts separated by slashes. Start each part with an ASCII letter, digit or underscore.
+            You can also use dots, plus signs and hyphens after the first character. Avoid consecutive dots. Leave out the panic message.</p></section>"
     }
     let out = build_steps(id,tool,blocks,url)
     if kind=="android" {
@@ -88,7 +91,9 @@ fn connection_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs
     } else {
         out.push("<section class=\"panel\"><h3>2. Set the destination</h3>
             <p>Set these variables where you start the app.</p>${code_block(blocks,2,url,id)}")
-        if kind=="server" { out.push("<p>Spring Boot and servlet containers start Icebase automatically. No code changes are needed.</p>") }
+        if kind=="server" { out.push("<p>Spring Boot starts Icebase automatically. Servlet containers do too if initializer scanning is on.
+            Otherwise register the listener and filter in <code>web.xml</code> before the application filters.
+            See “Plain servlets” in <code>docs/JAVA.md</code> for both Jakarta and javax.</p>") }
         else {
             out.push("<p>Put this first in <code>main</code>, before starting any UI.</p>${code_block(blocks,3,url,id)}")
         }
@@ -97,21 +102,48 @@ fn connection_steps(id: str, tool: str, blocks: Vec<str>, url: str) -> str needs
     out
 }
 
-fn report_step(id: str, tool: str, step: i32) -> str needs { Native } {
-    let rows = query(c"SELECT json_object('fp',issue_fingerprint) FROM reports WHERE platform=?1 ORDER BY id LIMIT 1",[id.clone()])
+fn report_step(id: str, tool: str, step: i32, params: std.json.Value) -> str needs { Native } {
+    // The button carries the last report id seen on entry. Two reports can share a second.
+    let after = std.num.parse_i64(string(params,"after")) ?? -1i64
+    let rows = query(c"SELECT json_object('id',id,'fp',issue_fingerprint) FROM reports
+        WHERE platform=?1 ORDER BY id DESC LIMIT 1",[id.clone()])
     if rows.is_null() { return "" }
-    let fp = string(first_row(rows),"fp")
-    if full_id(fp) {
-        return "<section class=\"panel success\" id=\"check\"><h3>$step. It works</h3>
-            <a href=\"/admin?product=$id&amp;status=all&amp;build=&amp;issue=$fp\">Open the issue</a></section>"
+    let latest = first_row(rows)
+    let last = if rows.len()==0 { 0i64 } else { number(latest,"id") }
+    let success = after>=0 && last>after
+    let fp = string(latest,"fp")
+    if success {
+        fp = string(first_row(query(c"SELECT json_object('fp',issue_fingerprint) FROM reports
+            WHERE platform=?1 AND id>?2 ORDER BY id LIMIT 1",[id.clone(),"$after"])),"fp")
+        if !full_id(fp) { return "" }
     }
-    "<section class=\"panel\" id=\"check\"><h3>$step. Waiting for the first report</h3>
-        <form action=\"/setup#check\">${hidden_input("app",id)}${hidden_input("tool",tool)}<button>Check again</button></form></section>"
+    let link = if full_id(fp) {
+        "<a href=\"/admin?product=$id&amp;status=all&amp;build=&amp;issue=$fp\">Open the issue</a>"
+    } else { "" }
+    if success {
+        return "<section class=\"panel success\" id=\"check\"><h3>$step. It works</h3>$link</section>"
+    }
+    let title = if last>0 { "Icebase has already received reports for this app" } else { "Waiting for the first report" }
+    "<section class=\"panel\" id=\"check\"><h3>$step. $title</h3>$link
+        <form action=\"/setup#check\">${hidden_input("app",id)}${hidden_input("tool",tool)}${hidden_input("after","$last")}<button>Check again</button></form></section>"
+}
+
+fn guide_host(host: str) -> bool {
+    if host.len()>260 || !http.is_valid_host(std.bytes.of_str(host)) { return false }
+    // HTTP already checks bracketed IPv6 and the port, but permits non-DNS names.
+    if host.starts_with("[") { return true }
+    let name = std.text.ascii_lower_str(split_first(host,":").before)
+    if fits(name,253,"$DIGITS.") { return http.parse_ip(name) is .Some(_) }
+    let dns = name.strip_suffix(".") ?? name.clone()
+    if dns.contains(".") { return valid_domain(dns) }
+    fits(dns,63,"$LOWER$DIGITS-") && !dns.starts_with("-") && !dns.ends_with("-")
 }
 
 fn setup_guide(v: Visit, id: str) -> http.Response needs { Settings, Native, std.sys.Env } {
     if !product(id) { return http.Response.empty(404) }
-    if !fits(v.host,260,"$WORD.:-[]") { return http.Response.empty(400) }
+    if !guide_host(v.host) {
+        return settings_shell("Apps",notice("Enter the server address in your browser and open Setup again."))
+    }
     let scheme = if v.secure { "https" } else { "http" }
     let url = "$scheme://${v.host}"
     let out = "<h2>Set up ${html(product_name(id))}</h2><p class=\"destination\"><code>${html(url)}</code> · App id <code>$id</code></p>"
@@ -137,18 +169,21 @@ fn setup_guide(v: Visit, id: str) -> http.Response needs { Settings, Native, std
         To help us fix problems, this app sends error types and code locations, the app version and details about the system.")
     if app=="spring-boot" { out.push(" We count requests and failures without sending request paths.") }
     if app=="android" { out.push(" Reports may include why Android stopped the app.") }
-    if !native_app { out.push(" Regular updates include a random session number and counts of crashes and freezes.") }
-    out.push(" Reports leave out your name and error messages. The server sees your IP address when the app connects.</blockquote></section>
+    if !native_app {
+        out.push(" Regular updates include a random session number and counts of crashes and freezes.")
+        out.push(" For a missing class, the app may send the full error message as the class name if it fits the class name format and has at most 200 characters. It sends no other error messages.")
+    }
+    out.push(" Reports leave out your name. The server sees your IP address when the app connects.</blockquote></section>
         <section class=\"panel\"><h3>${step+1}. Send a test crash</h3>")
     if native_app || app=="android" {
         out.push("<p>Run this in a terminal to test the server. It does not test the app on your device.</p>")
     } else {
-        out.push("<p>Set this for one launch, then remove it. Icebase sends a sample without throwing an exception.</p>")
+        out.push("<p>Set this for one launch, then remove it. Icebase sends only the sample. It skips heartbeats and leaves session counts unchanged.</p>")
     }
     out.push(code_block(blocks,blocks.len()-1,url,id))
     out.push("<p>The test appears as IcebaseTestCrash and does not add a crash to release counts.</p></section>")
     if !database(REPORTS) { return unavailable() }
-    let status = report_step(id,tool,step+2)
+    let status = report_step(id,tool,step+2,v.params)
     if status=="" { return unavailable() }
     out.push(status)
     settings_shell("Apps",out)

@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent / "parity"))
 from live_settings import change, visit
-from reports import CRASH
+from reports import CRASH, FRAME
 from run import credentials, server
 
 sys.path.insert(0, "tools")
@@ -42,6 +42,15 @@ def display(c, page):
         assert "<title>true/360/dark</title>" in dom, re.search("<title>.*?</title>", dom)[0]
 
 
+def check_again(c, path, page):
+    after = re.search(r'name="after" value="(\d+)"', page)[1]
+    return visit(c, path + "&after=" + after)
+
+
+privacy = next(line[2:] for line in Path("docs/JAVA.md").read_text().splitlines()
+               if line.startswith("> For a missing class"))
+for notice in ("README.md", "docs/ANDROID.md", "docs/DESIGN.md"):
+    assert privacy in Path(notice).read_text(), notice
 assert OUTPUT.read_text() == generated(), "Refresh the guide with python3 tools/guide.py"
 with server(Namespace(target="command", command=["./icebase"]), credentials(), "guide") as c:
     visit(c, "/setup?app=app", 303)
@@ -72,7 +81,16 @@ with server(Namespace(target="command", command=["./icebase"]), credentials(), "
             blocks = list(map(unescape, re.findall("<pre><code>(.*?)</code></pre>", page, re.S)))
             expected = [b.replace("@APP@", app).replace("@URL@", url) for b in snippets(app, kind, tool)]
             assert blocks == expected, (app, tool, blocks, expected)
-            if kind != "native":
+            if kind == "native":
+                assert ".rs" in page.split("<pre>")[0] and "13" in page
+            else:
+                assert privacy in page
+                if kind != "android":
+                    assert page.index("make client") < page.index("<pre>")
+                    assert "client/build/repo" in page
+                if kind == "server":
+                    assert "initializer scanning" in page and "Plain servlets" in page
+                    assert "listener and filter" in page and "web.xml" in page
                 for option in BUILDS:
                     assert f'href="{path}&amp;tool={option}"' in page
         if app == "javafx":
@@ -81,7 +99,13 @@ with server(Namespace(target="command", command=["./icebase"]), credentials(), "
                        "Host": "reports.example:8443", "X-Forwarded-Proto": "https"}
             public = c.request(path, method="GET", headers=headers).decode()
             assert "https://reports.example:8443" in public and "only on this computer" not in public
-            c.request(path, status=400, method="GET", headers=headers | {"Host": "bad<host>"})
+            for host in ("bad..host", "-host.example", "bad_name", "999.1.2.3", "a"*64+".example"):
+                invalid = c.request(path, method="GET", headers=headers | {"Host": host}).decode()
+                assert "Enter the server address" in invalid and host not in invalid
+            for host in ("bad<host>", "host:65536", "host:0", "[:::]"):
+                c.request(path, status=400, method="GET", headers=headers | {"Host": host})
+            for host in ("[::1]:8080", "EXAMPLE.org:65535", "localhost"):
+                assert "https://" + host in c.request(path, method="GET", headers=headers | {"Host": host}).decode()
         change(c, "pause", id=app)
         paused = visit(c, path)
         assert "paused" in paused and "Waiting" not in paused
@@ -91,16 +115,34 @@ with server(Namespace(target="command", command=["./icebase"]), credentials(), "
         else:
             report = dict(CRASH, platform=app, exception_class="IcebaseTestCrash")
         fp = c.report(report)
-        done = visit(c, path)
+        done = check_again(c, path, page)
         assert "It works" in done and "Waiting" not in done
         link = unescape(re.search(r'href="([^"]+)">Open the issue', done)[1])
         assert fp in link and "Test report" in visit(c, link)
         assert not c.metrics.exists() or not c.sql("SELECT * FROM session_hours", metrics=True)
+        if app in ("native", "cli"):
+            ordinary = dict(report, panic_line=42) if app == "native" else dict(report, stack_frames=[FRAME])
+            real = c.report(ordinary)
+            assert real != fp and c.report(ordinary) == real
+            issues = c.tool("list_issues", product=app)["issues"]
+            item, = [i for i in issues if real.startswith(i["id"])]
+            assert item["occurrences"] == 2 and "Test report" not in item["title"]
+            assert "IcebaseTestCrash" in item["title"]
     metrics = c.tool("release_metrics", product="cli")
-    assert metrics["crash_free_percent"] is None
+    assert metrics["crash_free_percent"] is None and metrics["edt_stall_free_percent"] is None
     assert all(row["sessions"] == 0 for row in metrics["releases"])
     c.report(dict(CRASH, platform="cli"))
     change(c, "add", id="real", kind="server")
     fp = c.report(dict(CRASH, platform="real"))
-    assert fp in visit(c, "/setup?app=real")
+    path = "/setup?app=real"
+    assert fp in visit(c, path)
+    change(c, "remove", id="real", confirm="real")
+    change(c, "add", id="real", kind="server")
+    old = visit(c, path)
+    assert "already received reports" in old and "It works" not in old
+    assert "It works" not in check_again(c, path, old)
+    fresh = c.report(dict(CRASH, platform="real", exception_class="demo.New"))
+    c.report(dict(CRASH, platform="real"))
+    done = check_again(c, path, old)
+    assert "It works" in done and fresh in done and fp not in done
 print("PASS setup guide")

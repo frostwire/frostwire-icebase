@@ -1,7 +1,7 @@
 # Icebase for Java
 
 Add the client jar and set two environment variables. Spring Boot and
-servlet containers start it automatically. In Swing, JavaFX and command
+servlet containers that scan initializers start it automatically. In Swing, JavaFX and command
 line programs, put one line first in `main`.
 
 ```java
@@ -86,8 +86,8 @@ With reporting enabled, Icebase prints a reminder at startup and tries
 once per JVM, even across servlet redeployments. The test uses no queue
 space and has no retries. It sends `exception_class = "IcebaseTestCrash"`
 and an empty stack, even with a tag.
-A setup page can match that class and the app id. It creates an issue
-but does not increase the heartbeat crash count. Preview prints it locally.
+A test launch sends only this report. It sends no heartbeats, so it leaves
+session counts and crash-free and freeze-free rates unchanged. Preview prints it locally.
 
 A missing or invalid URL turns reporting off. So does an invalid explicit
 app id. Without an id the library still tries Spring, the manifest and
@@ -387,8 +387,7 @@ truncating a stack. The server decides titles and grouping.
   Repeated errors contribute to counts without repeating the report.
 * Only the extra values you explicitly declare below.
 
-Apart from the derived fields below, the client never sends exception messages, source file
-names, local paths, thread names, machine or user names, logs, command
+The client leaves out source file names, local paths, thread names, machine or user names, logs, command
 lines or a persistent identifier. Use nonpersonal names in your application
 metadata, code symbols and extra values. The destination sees the network
 address. Check proxy logging separately. Your existing uncaught exception
@@ -397,8 +396,10 @@ handler can still log locally.
 ## Tell users and provide a switch
 
 > Send anonymous crash and freeze reports to help us fix problems. Reports
-> include code locations and basic system details. A random number for
-> this run lets us count active sessions each minute. You can turn this
+> include code locations and basic system details.
+> For a missing class, the app may send the full error message as the class name if it fits the class name format and has at most 200 characters. It sends no other error messages.
+> A random number for this run lets us count active sessions each minute.
+> You can turn this
 > off at any time, which also clears reports waiting to be sent.
 
 Read the saved choice before installation with `Icebase.configure().enabled(choice).install()`.
@@ -466,8 +467,9 @@ for the next launch without network work. Encoding has a 400 ms budget
 its class. Allow about 500 ms overall on healthy storage. Java cannot
 bound a synchronous filesystem call. A full or inaccessible disk can lose it.
 Prebuilt emergency reports skip callbacks. Out-of-memory failures include
-only a fixed category, and missing-class errors can include a validated
-class name from the JVM. No other message content is included.
+only a fixed category. For ClassNotFoundException and NoClassDefFoundError,
+`missing_class` accepts up to 200 ASCII characters in identifier segments
+separated by dots or slashes. A single identifier also qualifies.
 
 ## Agent
 
