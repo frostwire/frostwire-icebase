@@ -33,6 +33,10 @@ static void map_clear(struct incoming_map *m) {
     memset(m,0,sizeof *m);
 }
 
+void icebase_cancel_upload(const char *app) {
+    if (incoming.sql && !strcmp((const char *)incoming.h+56,app)) map_clear(&incoming);
+}
+
 static int map_start(struct incoming_map *m,const char *dir,const char *app,const unsigned char *h) {
     map_clear(m);
     if (!*dir || memcmp(h+32,"IBMAP1\0",8) || !map_get(h+40) || map_get(h+40)>MAP_MAX/6 ||

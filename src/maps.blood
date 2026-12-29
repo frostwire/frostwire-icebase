@@ -41,7 +41,7 @@ fn map_upload(req: http.Request,media: str) -> http.Response needs { Settings, N
     if req.method()!=.Post || media!="application/octet-stream" { return http.Response.empty(415) }
     let app=req.header("X-Map-App") ?? ""
     let offset=std.num.parse_i32(req.header("X-Map-Offset") ?? "") ?? -1i32
-    if offset<0 || !product(app) || app_kind(app)!="android" { return http.Response.empty(400) }
+    if offset<0 || !product(app) || app_kind(app)!="android" || paused(app) { return http.Response.empty(400) }
     if offset==0 {
         let bytes=req.body_bytes()
         if bytes.len<256 { return http.Response.empty(400) }

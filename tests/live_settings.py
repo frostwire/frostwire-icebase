@@ -3,7 +3,7 @@ import re
 import secrets
 from urllib.parse import urlencode
 
-from client import Client
+from client import Client, digest
 from reports import CRASH, FRAME
 
 
@@ -25,6 +25,10 @@ def exercise(folder, log, server, port, password, token, issues):
     app = dict(id="paper", kind="server", name="A <B>", packages="demo.", fields="ready bool Ready")
     report = dict(CRASH, platform="paper", stack_frames=[FRAME], ready=True)
     new = secrets.token_hex(15)
+    keys = folder / "icebase.env"
+    original = keys.read_bytes()
+    map_token = secrets.token_hex(32)
+    keys.write_bytes(original + f"ICEBASE_MAP_TOKEN_SHA256={digest(map_token)}\n".encode())
     with server(folder, log):
         c = client()
         visit(c, action="add", status=303, **app)
@@ -78,12 +82,19 @@ def exercise(folder, log, server, port, password, token, issues):
         assert "Recent changes" in visit(c)
         fresh = re.search(r"<code>([0-9a-f]{64})</code>", change(c, "token", 200))[1]
         assert issues(token)[0] == 401 and issues(fresh)[0] == 200
+        # Only the separate upload credential gets as far as the media check.
+        for bearer, status in [(token, 403), (fresh, 403), (map_token, 415)]:
+            c.request("/private/map", b"", status, headers={"Authorization": "Bearer " + bearer})
+        assert issues(map_token)[0] == 401
         assert fresh not in visit(c, "/settings?view=server")
-        for secret in (new, fresh, password, token):
+        for secret in (new, fresh, password, token, map_token):
             assert secret not in log.read_text() and secret.encode() not in c.reports.read_bytes()
     password, token = new, fresh
+    # Reusing the current database-backed MCP token disables uploads.
+    keys.write_bytes(original + f"ICEBASE_MAP_TOKEN_SHA256={digest(token)}\n".encode())
     with server(folder, log):
         c = client()
+        c.request("/private/map", b"", 404, headers=c.auth)
         c.login()
         assert "Kōri" in visit(c) and "paper" in issues(token)[1]
         c.post(report)
@@ -151,6 +162,7 @@ def exercise(folder, log, server, port, password, token, issues):
         for i in range(15):
             change(c, "add", id=f"a{i}")
         change(c, "add", 400, id="overflow")
+    keys.write_bytes(original)
     (folder / "icebase.toml").write_text('site="File site"\n[[app]]\nid="paper"\nname="File app"\n')
     with server(folder, log):
         c = client()

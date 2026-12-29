@@ -102,9 +102,12 @@ printf %s "$ICEBASE_MAP_TOKEN" | openssl dgst -sha256
 
 Save the token in CI. Put only the 64 lowercase hex digits printed by the
 second command in `ICEBASE_MAP_TOKEN_SHA256` in the server environment
-(the service's icebase.env for setup installs). Restart the server.
+(the service's icebase.env for setup installs, or the folder's icebase.env
+for `icebase run`). Restart the server.
 Keep the token out of app code, Gradle files, command arguments and logs.
-It can add a map for any registered Android app. It cannot read reports or
+It can add a map for any active Android app. Pausing or removing the app,
+changing its kind or changing its build rule cancels an unfinished upload.
+Installed maps stay on disk. The token cannot read reports or
 replace a different map. Reusing the MCP token disables uploads.
 
 Use a private HTTPS route for `POST /private/map` and restrict access to

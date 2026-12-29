@@ -58,6 +58,63 @@ def post(c, ident, stack, cause=None, **changes):
     return fp, derived
 
 
+def live_uploads(target, key, src, dest):
+    from live_settings import change, visit
+
+    body = b"".join(f"demo.Other{i} -> a{i}:\n    void run() -> a\n".encode() for i in range(4500))
+    ident = mapping(src, body)
+    pack(src, dest, build="beta")
+    raw = dest.read_bytes()
+    size = 120 * 1024
+    assert len(raw) > size
+    headers = {"X-Map-App": "android", "Authorization": "Bearer " + key}
+    with server(target, credentials(), "maps") as c:
+        def chunk(status, offset=0, auth=None):
+            c.request("/private/map", raw[offset:offset+size], status, media="application/octet-stream",
+                      headers=headers | {"X-Map-Offset": str(offset)} | (auth or {}))
+
+        c.page()
+        for path, status in [("/settings", 405), ("/setup", 405), ("/private/map", 403)]:
+            visit(c, path, status, action="login", username="admin", password=c.password, csrf_token=c.csrf)
+        c.login()
+        app = dict(id="android", kind="android", packages="demo.")
+        change(c, "add", **app)
+        chunk(403, auth=c.auth)
+        chunk(202)
+        change(c, "pause", id="android")
+        chunk(400, size)
+        chunk(400)
+        change(c, "resume", id="android")
+        chunk(409, size)
+        chunk(202)
+        change(c, "edit", **app, build="digits")
+        chunk(409, size)
+        chunk(400)
+        change(c, "edit", **app)
+        chunk(202)
+        change(c, "edit", id="android", kind="server")
+        chunk(400)
+        change(c, "edit", **app)
+        chunk(409, size)
+        chunk(202)
+        change(c, "remove", id="android", confirm="android")
+        chunk(400, size)
+        chunk(400)
+        change(c, "add", **app)
+        chunk(409, size)
+        chunk(202)
+        # An unrelated pause and a display name edit leave this upload alone.
+        change(c, "add", id="otherapp", kind="android")
+        change(c, "pause", id="otherapp")
+        change(c, "edit", **app, name="New name")
+        for off in range(size, len(raw), size):
+            chunk(202 if off + size < len(raw) else 201, off)
+        translated = post(c, ident, [frame("a4499", "a", 1)], app_build="beta")[1]
+        equal(translated["stack_frames"], [frame("demo.Other4499", "run", 1)])
+        c.forbidden.add(key)
+        c.privacy()
+
+
 def check(c, src, dest, env, target):
     body = b"""demo.Window -> a:
     int privateField -> p
@@ -317,4 +374,7 @@ with tempfile.TemporaryDirectory() as folder:
             sample(client,dest,env)
         client.forbidden.add(key)
         client.privacy()
+    if "--large" not in sys.argv:
+        config.write_text("")
+        live_uploads(target, key, src, dest)
 print("PASS R8 maps")

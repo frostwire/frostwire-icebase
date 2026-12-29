@@ -103,6 +103,12 @@ fn amend_settings(v: Visit, s: Session) -> http.Response needs { Settings, Nativ
         return reject_setting(next.error)
     }
     if !finish(run(c"INSERT INTO settings_audit VALUES(?1,?2)",[stamp(v.now),description])==1) { return unavailable() }
+    // Only the first chunk carries the build. Discard it if its registration changes.
+    if action=="pause" || action=="remove" || (action=="edit" &&
+        (app_kind(id)!=(next.values.get_cloned("$id/kind") ?? "server") ||
+         Settings.get(id,"build","token")!=(next.values.get_cloned("$id/build") ?? "token"))) {
+        provide { std.mem.Arena } { Native.cancel_upload(std.ffi.CStr.from_str(id) ?? c"") }
+    }
     Settings.publish(next.values)
     if action=="password" {
         if !database(LIVE) { return unavailable() }
