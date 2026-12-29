@@ -35,9 +35,9 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Settings, Native } {
         SELECT i.*,count(*) OVER () AS total FROM issues i
         WHERE (?1='' OR status=?1) AND last_seen_at>=?5 AND (?6='' OR fingerprint=?6)
         AND CASE WHEN ?2='' AND ?3='' AND ?4='' AND ?10='' THEN
-            EXISTS(SELECT 1 FROM reports WHERE issue_fingerprint=i.fingerprint)
+            EXISTS(SELECT 1 FROM reports WHERE issue_fingerprint=i.fingerprint AND instr(?11,' '||platform||' ')>0)
         ELSE fingerprint IN (SELECT issue_fingerprint FROM reports
-            WHERE (?2='' OR app_build=?2) AND (?3='' OR os_family=?3) AND (?4='' OR platform=?4) AND (?10='' OR report_type=?10)) END
+            WHERE (?2='' OR app_build=?2) AND (?3='' OR os_family=?3) AND (?4='' OR platform=?4) AND (?10='' OR report_type=?10) AND instr(?11,' '||platform||' ')>0) END
         ORDER BY last_seen_at DESC,fingerprint LIMIT ?7 OFFSET ?8)
         SELECT json_object('total',total,'fingerprint',fingerprint,'id',substr(fingerprint,1,12),
             'status',status,'occurrences',occurrence_count,'viewed',viewed_count,
@@ -52,7 +52,7 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Settings, Native } {
         FROM page JOIN reports ON issue_fingerprint=fingerprint
         GROUP BY fingerprint ORDER BY last_seen_at DESC,fingerprint",
         [f.status.clone(), f.build.clone(), f.os.clone(), f.platform.clone(), f.since.clone(),
-         f.fingerprint.clone(), "${f.limit}", "${f.offset}",lexical,f.kind.clone()])
+         f.fingerprint.clone(), "${f.limit}", "${f.offset}",lexical,f.kind.clone()," ${products()} "])
 }
 
 fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
@@ -70,11 +70,11 @@ fn title_report(row: std.json.Value) -> std.json.Value {
     readable(parse_body(std.bytes.of_str(string(row, "oldest")), 7))
 }
 
-fn resolve(prefix: str) -> std.json.Value needs { Native } {
+fn resolve(prefix: str) -> std.json.Value needs { Settings, Native } {
     first_row(query(c"SELECT json_object('matches',count(*),'fingerprint',fingerprint,
         'id',substr(fingerprint,1,12),'status',status) FROM issues
         WHERE fingerprint GLOB (?1 || '*') AND EXISTS
-            (SELECT 1 FROM reports WHERE issue_fingerprint=fingerprint)", [prefix.clone()]))
+            (SELECT 1 FROM reports WHERE issue_fingerprint=fingerprint AND instr(?2,' '||platform||' ')>0)", [prefix.clone()," ${products()} "]))
 }
 
 fn set_status(fp: str, status: str) -> bool needs { Native } {

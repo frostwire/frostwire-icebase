@@ -1,0 +1,15 @@
+namespace icebase
+
+test "dashboard strings round trip without adding TOML lines" {
+    let config = parse_settings("[[app]]\nid=\"demo\"\nname=${setting_literal("Å \"test\" \\")}")
+    assert config.error==""
+    assert config.values.get_cloned("demo/name")==.Some("Å \"test\" \\")
+    assert setting_literal("bad\nline")==""
+}
+
+test "retention is opt in and bounded" {
+    assert setting_error("retention_days","0")==""
+    assert setting_error("retention_days","365")==""
+    assert setting_error("retention_days","-1")!=""
+    assert setting_error("retention_days","99999999999999999999")!=""
+}

@@ -1,0 +1,102 @@
+"""Live dashboard changes against the same folder across restarts."""
+import re
+import secrets
+from urllib.parse import urlencode
+
+from client import Client
+from reports import CRASH, FRAME
+
+
+def visit(c, path="/settings", status=200, **form):
+    cookie = "; ".join(f"{k}={v}" for k, v in c.cookies.items())
+    data = urlencode(form).encode() if form else None
+    return c.request(path, data, status, "POST" if form else "GET",
+                     "application/x-www-form-urlencoded", {"Cookie": cookie}).decode()
+
+
+def change(c, action, status=303, **form):
+    return visit(c, status=status, action=action, csrf_token=c.csrf, **form)
+
+
+def exercise(folder, log, server, port, password, token, issues):
+    def client():
+        return Client(folder, port, password, None, token, None)
+
+    app = dict(id="paper", kind="server", name="A <B>", packages="demo.", fields="ready bool Ready")
+    report = dict(CRASH, platform="paper", stack_frames=[FRAME], ready=True)
+    new = secrets.token_hex(15)
+    with server(folder, log):
+        c = client()
+        visit(c, action="add", status=303, **app)
+        assert c.headers["Location"] == "/admin"
+        c.login()
+        assert 'href="/settings"' in visit(c, "/admin")
+        visit(c, action="add", status=403, **app)
+        assert "Application" in visit(c)
+        for bad in [dict(id="bad/id"), dict(name="n"*81), dict(packages="demo"),
+                    dict(name="x\nbad"), dict(fields="bad int:-1 Invalid"), dict(unknown="x")]:
+            change(c, "add", 400, **(app | bad))
+        change(c, "add", 413, id="x", name="x"*65537)
+        change(c, "add", **app)
+        assert c.headers["Location"] == "/setup?app=paper"
+        assert f":{port}" in visit(c, "/setup?app=paper")
+        assert "A &lt;B&gt;" in visit(c, "/settings?view=edit&app=paper")
+        c.post(report)
+        assert c.tool("list_issues")["total"] == 1
+        change(c, "edit", **app, build="digits", grouping="stack")
+        c.request("/", dict(report, app_build="a"), 400)
+        c.post(dict(report, stack_frames=[dict(FRAME, line=5)]))
+        assert c.tool("list_issues")["total"] == 2
+        change(c, "pause", id="paper")
+        c.post(report)
+        c.post(dict(session_id=secrets.token_hex(16)), 200, "/presence")
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(2,)]
+        assert not c.metrics.exists() or c.sql("SELECT count(*) FROM session_hours", metrics=True) == [(0,)]
+        change(c, "resume", id="paper")
+        c.post(report)
+        change(c, "remove", 400, id="paper", confirm="other")
+        change(c, "remove", id="paper", confirm="paper")
+        c.request("/", report, 400)
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(3,)]
+        assert "paper" not in issues(token)[1]
+        change(c, "add", **app)
+        assert "paper" in issues(token)[1]
+        change(c, "site", site="Kōri")
+        assert "Kōri" in visit(c, "/admin")
+        change(c, "password", 400, current_password="incorrect", new_password=new)
+        other = client()
+        other.login("1")
+        change(c, "password", current_password=password, new_password=new)
+        visit(other, status=303)
+        assert "Recent changes" in visit(c)
+        fresh = re.search(r"<code>([0-9a-f]{64})</code>", change(c, "token", 200))[1]
+        assert issues(token)[0] == 401 and issues(fresh)[0] == 200
+        assert fresh not in visit(c, "/settings?view=server")
+        for secret in (new, fresh, password, token):
+            assert secret not in log.read_text() and secret.encode() not in c.reports.read_bytes()
+    password, token = new, fresh
+    with server(folder, log):
+        c = client()
+        c.login()
+        assert "Kōri" in visit(c) and "paper" in issues(token)[1]
+        c.post(report)
+        c.sql("UPDATE reports SET received_at='2000-01-01T00:00:00Z' WHERE platform='paper'")
+        assert "4 reports" in change(c, "retention_days", 200, retention_days=1)
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(4,)]
+        change(c, "retention_days", retention_days=1, confirm=1)
+        visit(c)
+        assert c.sql("SELECT count(*) FROM reports WHERE platform='paper'") == [(0,)]
+        change(c, "retention_days", retention_days=0)
+        for i in range(15):
+            change(c, "add", id=f"a{i}")
+        change(c, "add", 400, id="overflow")
+    (folder / "icebase.toml").write_text('site="File site"\n[[app]]\nid="paper"\nname="File app"\n')
+    with server(folder, log):
+        c = client()
+        c.login()
+        page = visit(c)
+        assert "File site" in page and "File app" in page and "icebase.toml" in page
+        change(c, "edit", 400, **app)
+        change(c, "site", 403, site="Another")
+        c.request("/", report, 400)
+    print("PASS live dashboard settings")

@@ -1,6 +1,6 @@
 namespace icebase
 
-const SITE_KEYS: str = "site mark mark_size port instructions product_help metrics_help mcp_build errors legacy_presence"
+const SITE_KEYS: str = "retention_days site mark mark_size port instructions product_help metrics_help mcp_build errors legacy_presence"
 const APP_KEYS: str = "id name kind packages reporters ignore_tags drop_tags freeze_since short_name session_unit stall_description empty_name version build heartbeat_version heartbeat_build label order version_order grouping process_group frames live_group tab cookie source_root build_filter other_label unknown_release"
 
 struct Configuration { values: std.Map<str,str>, error: str = "" }
@@ -67,7 +67,7 @@ fn parse_settings(source: str) -> Configuration {
             return bad_config("line $n $key: unknown key, expected $allowed or $more")
         }
         if count > 0 && id == "" && key != "id" { return bad_config("line $n $key: expected app.id first") }
-        let value = if one(key,"port mark_size") { raw.clone() } else { setting_text(raw) }
+        let value = if one(key,"port mark_size retention_days") { raw.clone() } else { setting_text(raw) }
         let problem = setting_error(key,value)
         if problem != "" { return bad_config("line $n $key: $problem") }
         if key == "id" {
@@ -90,6 +90,11 @@ fn parse_settings(source: str) -> Configuration {
         values.insert(move path,move value)
     }
     if count>0 && id=="" { return bad_config("app.id: missing, put id first") }
+    values.insert("/source",source.clone())
+    values.insert("/file_ids",ids.clone())
+    for key in ["site","retention_days"] {
+        if values.contains("/$key") { values.insert("/file_$key","1") }
+    }
     if count==0 {
         ids="app"
         values.insert("app/name","Application")

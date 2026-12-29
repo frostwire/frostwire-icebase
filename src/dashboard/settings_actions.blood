@@ -1,0 +1,115 @@
+namespace icebase
+
+// Generate one section from named inputs. Never accept raw TOML from a form.
+fn app_section(form: std.json.Value) -> str {
+    if form is .Object { keys, .. } {
+        for k in keys.view_of() {
+            if !one(k,"action csrf_token fields $APP_KEYS") { return "" }
+        }
+    }
+    let section = "[[app]]\n"
+    for key in APP_KEYS.split(" ") {
+        let value = string(form,key)
+        if value!="" { section.push("$key=${setting_literal(value)}\n") }
+    }
+    for line in string(form,"fields").lines() {
+        if line=="" { continue }
+        let pair = split_first(line," ")
+        if !fits(pair.before,48,"$LOWER${DIGITS}_") { return "" }
+        section.push("field.${pair.before}=${setting_literal(pair.after)}\n")
+    }
+    section
+}
+
+fn write_app(action: str, id: str, section: str) -> bool needs { Native } {
+    match action {
+        "add" => run(c"INSERT INTO dashboard_apps(id,section) VALUES(?1,?2)",[id.clone(),section.clone()])==1
+        "edit" => run(c"UPDATE dashboard_apps SET section=?2 WHERE id=?1",[id.clone(),section.clone()])==1
+        "remove" => run(c"DELETE FROM dashboard_apps WHERE id=?1",[id.clone()])==1
+        "pause" | "resume" => run(c"UPDATE dashboard_apps SET paused=?2 WHERE id=?1",[id.clone(),if action=="pause" { "1" } else { "0" }])==1
+        _ => false
+    }
+}
+
+fn locked(key: str) -> bool needs { Settings, std.sys.Env } {
+    if key==ADMIN_KEY || key==TOKEN_KEY { return std.sys.Env.var(key) is .Some(_) }
+    Settings.get("","file_$key","")=="1"
+}
+
+fn reject_setting(reason: str) -> http.Response {
+    page(400,"$HEAD<body><main class=\"shell\">${notice(reason)}<a href=\"/settings\">Back to settings</a></main></body></html>")
+}
+
+fn amend_settings(v: Visit, s: Session) -> http.Response needs { Settings, Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let form = v.form
+    let action = string(form,"action")
+    let id = string(form,"id")
+    let app = one(action,"add edit pause resume remove")
+    let key = match action {
+        "password" => ADMIN_KEY.clone()
+        "token" => TOKEN_KEY.clone()
+        "site" | "retention_days" => action.clone()
+        _ => ""
+    }
+    let value = ""
+    let token = ""
+    let description = ""
+    if app {
+        let error = setting_error("id",id)
+        if error!="" { return reject_setting(error) }
+        if action=="add" {
+            if managed(id) || one(id,Settings.get("","file_ids","")) { return reject_setting("That id is taken.") }
+        } else if !managed(id) { return reject_setting("Choose an app added here.") }
+        if action=="remove" && string(form,"confirm")!=id { return reject_setting("Type the app id to remove it.") }
+        if action=="add" || action=="edit" {
+            value = app_section(form)
+            if value=="" { return reject_setting("Check the application fields.") }
+        }
+        description = "$action app $id"
+    } else {
+        if key=="" || locked(key) { return http.Response.empty(403) }
+        description = "Changed $action"
+        if action=="password" {
+            let plain = string(form,"new_password")
+            if plain.len()<12 || plain.len()>72 || plain.contains("\u{0}") { return reject_setting("Use 12 to 72 bytes for the new password.") }
+            if !permit_login() || !password_matches(string(form,"current_password"),admin_verifier()) {
+                return reject_setting("Check the current password or try again later.")
+            }
+            value = password_hash(plain)
+        } else if action=="token" {
+            if !permit_login() { return http.Response.empty(429) }
+            token = std.text.to_hex(std.sys.Random.bytes(32) ?? return unavailable())
+            value = hash_hex(token,b"")
+        } else {
+            value = string(form,key)
+            let error = setting_error(key,value)
+            if error!="" { return reject_setting(error) }
+            if key=="retention_days" {
+                description = "Report retention set to $value days"
+                if value!="0" && string(form,"confirm")!=value { return review_retention(v.now,value,s.csrf) }
+            }
+        }
+    }
+    if !database(REPORTS) || !exec(c"BEGIN IMMEDIATE") { return unavailable() }
+    let ok = settings_schema() && (if app { write_app(action,id,value) } else { save_value(key,value) })
+    if !ok {
+        finish(false)
+        return unavailable()
+    }
+    let next = snapshot(Settings.get("","source",""))
+    if next.error!="" {
+        finish(false)
+        return reject_setting(next.error)
+    }
+    if !finish(run(c"INSERT INTO settings_audit VALUES(?1,?2)",[stamp(v.now),description])==1) { return unavailable() }
+    Settings.publish(next.values)
+    if action=="password" {
+        if !database(LIVE) { return unavailable() }
+        if run(c"DELETE FROM sessions WHERE locator<>?1",[locator(s.id)])<0 { Native.discard() }
+    }
+    if action=="token" {
+        return settings_shell("Server","<section class=\"panel\"><h2>New MCP token</h2><p>Copy it now. You will only see it once.</p><code>$token</code></section>")
+    }
+    if action=="add" { return redirect(303,"/setup?app=$id") }
+    redirect(303,if app { "/settings" } else { "/settings?view=server" })
+}

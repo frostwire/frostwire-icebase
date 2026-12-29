@@ -52,17 +52,17 @@ fn after_change(platform: str, params: std.json.Value) -> str needs { Settings }
 
 fn full_id(fp: str) -> bool { fp.len() == 64 && prefix_ok(fp) }
 
-fn change_issue(form: std.json.Value, valid: bool) -> str needs { Native } {
+fn change_issue(form: std.json.Value, valid: bool) -> str needs { Settings, Native } {
     let action = field(form,"action").as_str() ?? "status"
     let fp = string(form,"fingerprint")
     let status = string(form,"status")
     if valid && full_id(fp) {
         if action == "delete" {
-            if delete_closed(fp) { return "" }
+            if number(resolve(fp),"matches")==1 && delete_closed(fp) { return "" }
             return "Only closed issues can be deleted."
         }
         if action == "status" && one(status,STATUSES) {
-            if set_status(fp,status) { return "" }
+            if number(resolve(fp),"matches")==1 && set_status(fp,status) { return "" }
             return "The requested issue was not found."
         }
     }
@@ -147,5 +147,5 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let span = choice(args,"metrics",RANGES,"24h")
     let metrics = release_series(platform,span,3,v.now)
     let charts = if detail == "" && !metrics.is_null() { release_html(metrics,platform,span,request_summary(platform,span,v.now)) } else { "" }
-    page(200,desk_html(desk,rows,short,long,error,charts,detail))
+    page(200,desk_html(desk,rows,short,long,error,charts,detail,v.path=="/admin"))
 }

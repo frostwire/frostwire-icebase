@@ -98,7 +98,7 @@ fn short_prefix(v: std.json.Value) -> str {
     p[0..end].clone()
 }
 
-fn change_tool(args: std.json.Value) -> str needs { Native } {
+fn change_tool(args: std.json.Value) -> str needs { Settings, Native } {
     let status = string(args, "status")
     let prefixes = field(args, "fingerprints")
     if status == "" || !prefixes.is_array() || prefixes.len() == 0 || prefixes.len() > 50 {

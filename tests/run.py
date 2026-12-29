@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "parity"))
 from reports import CRASH, FRAME
+from live_settings import exercise
 
 PROGRAM = str(Path(sys.argv[1] if len(sys.argv) > 1 else "icebase").resolve())
 JSON = {"Content-Type": "application/json"}
@@ -100,6 +101,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "taken" in failed("run", str(folder))
     with closing(sqlite3.connect(folder / "icebase.sqlite3")) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    exercise(folder, log, Server, PORT, password, token, issues)
     (folder / "icebase.env").write_text("damaged\n")
     assert "Delete it" in failed("run", str(folder))
     (folder / "icebase.toml").write_text("nonsense = 1\n")

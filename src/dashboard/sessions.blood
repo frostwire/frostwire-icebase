@@ -96,6 +96,12 @@ fn authenticate(v: Visit) -> http.Response needs { Settings, Native, std.sys.Env
     }
     if s.id == "" { return unavailable() }
     let response = if bounce || (s.signed && v.post && action=="login") { redirect(303,"?") }
+        else if one(v.path,"/settings /setup") && !s.signed { redirect(303,"/admin") }
+        else if v.path=="/setup" && v.post { http.Response.empty(405) }
+        else if v.path=="/settings" && v.post {
+            if valid && !s.fresh { amend_settings(v,s) } else { http.Response.empty(403) }
+        }
+        else if one(v.path,"/settings /setup") { settings_view(v,s.csrf) }
         else if s.signed { dashboard(v,s.csrf,valid && !s.fresh) }
         else { login_page(s.csrf,denied) }
     if s.fresh { response = response.with_added_header("Set-Cookie",cookie("PHPSESSID",s.id,v.now,-1,v.secure)) }

@@ -1,6 +1,11 @@
 namespace icebase
 
 fn setting_error(key: str, value: str) -> str {
+    if key=="retention_days" {
+        let days = std.num.parse_i64(value) ?? -1i64
+        if days<0 || days>36500 || value!="$days" { return "expected days from 0 to 36500" }
+        return ""
+    }
     if key=="mark_size" {
         let size = std.num.parse_i64(value) ?? 0i64
         if size<8 || size>96 || value!="$size" { return "expected decimal integer 8..96" }

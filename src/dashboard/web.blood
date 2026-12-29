@@ -47,10 +47,10 @@ fn decode_form(raw: str) -> Option<str> {
 
 // Reject duplicate fields and malformed encodings before dispatch. Cookies can
 // come from any site of the same domain: skip what we cannot use, keep the first.
-fn parameters(raw: str, cookies: bool) -> std.json.Value {
+fn parameters(raw: str, cookies: bool, large: bool) -> std.json.Value {
     let keys = std.buf.new<str>()
     let values = std.buf.new<std.json.Value>()
-    if raw.len() > 8192 { return .Null }
+    if raw.len() > (if large { 65536u64 } else { 8192u64 }) { return .Null }
     let sep = if cookies { ";" } else { "&" }
     for entry in std.text.split(raw,sep) {
         if entry == "" { continue }
@@ -61,7 +61,7 @@ fn parameters(raw: str, cookies: bool) -> std.json.Value {
         let pair = split_first(entry,"=")
         let key = if cookies { pair.before.trim().clone() } else { decode_form(pair.before) ?? return .Null }
         let value = if cookies { pair.after.clone() } else { decode_form(pair.after) ?? return .Null }
-        let usable = key.len() <= 128 && value.len() <= 1024
+        let usable = key.len() <= 128 && value.len() <= (if large && key=="fields" { 4096u64 } else if large { 2048u64 } else { 1024u64 })
         for old in keys.view_of() { if key == old { usable = false } }
         if !usable {
             if cookies { continue }
@@ -74,6 +74,7 @@ fn parameters(raw: str, cookies: bool) -> std.json.Value {
 }
 
 struct Visit {
+    path: str, host: str,
     params: std.json.Value, form: std.json.Value, cookies: std.json.Value,
     secure: bool, post: bool, now: i64
 }
@@ -103,6 +104,9 @@ fn reopen(query: [u8]) -> http.Response {
 }
 
 fn admin(req: http.Request, now: i64, media: str) -> http.Response needs { Settings, Native, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let path = std.text.from_utf8_slice(req.path()) ?? ""
+    let large = path=="/settings"
+    let host = req.header("Host") ?? ""
     let post = req.method() == .Post
     if !post && req.method() != .Get { return http.Response.empty(405) }
     if !same_site(req) {
@@ -110,11 +114,11 @@ fn admin(req: http.Request, now: i64, media: str) -> http.Response needs { Setti
         if !(std.text.from_utf8_slice(req.query()) ?? "").contains("via=link") { return reopen(req.query()) }
     }
     if post && media != "application/x-www-form-urlencoded" { return http.Response.empty(415) }
-    if req.query().len > 8192 || req.body_bytes().len > 8192 { return http.Response.empty(413) }
-    let params = parameters(std.text.from_utf8_slice(req.query()) ?? return http.Response.empty(400),false)
-    let form = parameters(std.text.from_utf8_slice(req.body_bytes()) ?? return http.Response.empty(400),false)
-    let cookies = parameters(req.header("Cookie") ?? "",true)
+    if req.query().len > 8192 || req.body_bytes().len > (if large { 65536u64 } else { 8192u64 }) { return http.Response.empty(413) }
+    let params = parameters(std.text.from_utf8_slice(req.query()) ?? return http.Response.empty(400),false,false)
+    let form = parameters(std.text.from_utf8_slice(req.body_bytes()) ?? return http.Response.empty(400),false,large)
+    let cookies = parameters(req.header("Cookie") ?? "",true,false)
     if params.is_null() || form.is_null() || cookies.is_null() { return http.Response.empty(400) }
     let secure = req.header("X-Forwarded-Proto") == .Some("https") || std.sys.Env.var("ICEBASE_SECURE_COOKIES") == .Some("1")
-    authenticate(Visit { params, form, cookies, secure, post, now })
+    authenticate(Visit { path, host, params, form, cookies, secure, post, now })
 }

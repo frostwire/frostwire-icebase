@@ -2,9 +2,13 @@ namespace icebase
 
 service Settings {
     fn get(id: str, key: str, fallback: str) -> str
+    fn publish(next: std.Map<str,str>)
+    fn due(now: i64) -> bool
 }
 
 layer Settings.File(values: std.Map<str,str>): Settings {
+    fn due(_now: i64) -> bool { false }
+    fn publish(_next: std.Map<str,str>) {}
     fn get(id: str, key: str, fallback: str) -> str {
         values.get_cloned("$id/$key") ?? fallback.clone()
     }
@@ -49,4 +53,22 @@ fn release_value(rule: str, value: str) -> bool {
 
 fn edt_wording(id: str) -> bool needs { Settings } {
     app_kind(id)=="desktop" || Settings.get(id,"frames","java")=="legacy"
+}
+
+layer Settings.Live(state: std.sync.Mutex<std.Map<str,str>>): Settings {
+    fn due(now: i64) -> bool {
+        state.with { mut values =>
+            let next = std.num.parse_i64(values.get_cloned("/next") ?? "0") ?? 0i64
+            if next>now { false } else {
+                values.insert("/next","${now+3600}")
+                true
+            }
+        }
+    }
+    fn publish(next: std.Map<str,str>) {
+        state.with { mut values => values = next.clone() }
+    }
+    fn get(id: str, key: str, fallback: str) -> str {
+        state.with { mut values => values.get_cloned("$id/$key") ?? fallback.clone() }
+    }
 }

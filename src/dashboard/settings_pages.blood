@@ -1,0 +1,175 @@
+namespace icebase
+
+const SETTINGS_STYLE: str = r##"
+.shell { max-width: 780px; overflow-wrap: anywhere; }
+.panel { padding: clamp(16px,4vw,26px); margin: 16px 0; display: grid; gap: 12px; }
+.panel > *, form, details { min-width: 0; }
+a { color: inherit; text-underline-offset: 3px; }
+form, label { display: grid; gap: 8px; }
+label { margin: 10px 0; font-weight: 600; }
+input, textarea, select { width: 100%; min-width: 0; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); padding: 10px; border-radius: 5px; }
+button { justify-self: start; font: inherit; padding: 8px 16px; }
+summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.actions h2 { flex: 1; }
+code { overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) {
+ :root { color-scheme: dark; --paper: #101c25; --ink: #ecf2f4; --muted: #afc1cf; --line: #395361; }
+ .panel, .notice { background: #192d39; }
+}
+"##
+
+// Keep setup help available on servers with no internet connection.
+fn setup_docs() -> str {
+    r##"<section class="panel"><h2>Connect an application</h2>
+    <p>Open Setup beside the app. Copy the server address and the app id.</p>
+    <p>For Java, add the Icebase client to the application. Set <code>ICEBASE_URL</code> to the address and
+    <code>ICEBASE_APP</code> to the id. Use an HTTPS address reachable from the device outside local tests.</p>
+    <p>Set <code>ICEBASE_PACKAGES</code> to the same package prefixes you entered here.
+    Set <code>ICEBASE_VERSION</code> and <code>ICEBASE_BUILD</code> for each release.</p>
+    <p>Clients sending JSON directly use the id as <code>platform</code> on reports and heartbeats.</p>
+    <p>After the first report, check Last report under Apps. Keep the dashboard password and MCP token out of the application.</p>
+    </section><section class="panel"><h2>More settings</h2>
+    <p>Leave a box empty to use its default. For grouping, own uses matching package frames and stack uses the full stack.
+    For build and version, use token, digits, version or printable. Keep these rules stable between releases.</p>
+    <p>Give each extra field a name, a type and a label. For example, <code>ready bool Ready</code> adds a yes or no field.
+    Only send anonymous values.</p><p>The full guides in the source distribution are docs/JAVA.md, docs/ANDROID.md and docs/SETTINGS.md.</p>
+    </section>"##
+}
+
+fn settings_shell(title: str, content: str) -> http.Response needs { Settings } {
+    let head = HEAD.replace("</head>","<link rel=\"stylesheet\" href=\"/settings.css\"></head>")
+    page(200,"$head<body><header class=\"topbar\"><div><span class=\"eyebrow\">${html(site())}</span>
+        <h1>Settings</h1></div><a href=\"/admin\">Back to dashboard</a></header>
+        <main class=\"shell\"><nav class=\"filters\">${tab(title=="Apps","/settings","Apps")}
+        ${tab(title=="Server","/settings?view=server","Server")}</nav>$content</main></body></html>")
+}
+
+fn hidden_input(key: str, value: str) -> str {
+    "<input type=\"hidden\" name=\"$key\" value=\"${html(value)}\">"
+}
+
+fn setting_form(action: str, csrf: str) -> str {
+    "<form method=\"post\" action=\"/settings\">${csrf_field(csrf)}${hidden_input("action",action)}"
+}
+
+fn text_input(label: str, key: str, value: str) -> str {
+    "<label>$label<input name=\"$key\" value=\"${html(value)}\"></label>"
+}
+
+fn app_editor(id: str, csrf: str) -> str needs { Settings } {
+    let edit = id!=""
+    let action = if edit { "edit" } else { "add" }
+    let button = if edit { "Save changes" } else { "Add app" }
+    let out = "<section class=\"panel\"><h2>$button $id</h2>${setting_form(action,csrf)}<label>Kind<select name=\"kind\">"
+    for kind in ["server","desktop","android","native"] { out.push(option(kind,kind,app_kind(id)==kind)) }
+    out.push("</select></label>")
+    out.push(text_input("Name","name",Settings.get(id,"name","")))
+    out.push(text_input("Packages","packages",Settings.get(id,"packages","")))
+    out.push("<p>Separate packages with spaces. End each with a dot, or :: for native apps.</p>")
+    if edit { out.push(hidden_input("id",id)) }
+    else { out.push("<label>App id<input name=\"id\" required maxlength=\"32\" autocapitalize=\"none\"></label><p>Start with a lowercase letter. Use lowercase letters, digits, _ or -.</p>") }
+    out.push("<details><summary>More</summary><a href=\"/settings?view=docs\">Rules and defaults</a>")
+    for key in APP_KEYS.split(" ") {
+        if !one(key,"kind name packages id") { out.push(text_input(key.replace("_"," "),key,Settings.get(id,key,""))) }
+    }
+    let fields = ""
+    for key in Settings.get(id,"fields","").split(" ") {
+        if key!="" { fields.push("$key ${Settings.get(id,"field.$key","")}\n") }
+    }
+    out.push("<label>Extra fields<textarea rows=\"5\" name=\"fields\">${html(fields)}</textarea></label>
+        <p>One per line, for example <code>queue_depth int:500 Queue depth</code>.</p></details>
+        <button>$button</button></form></section>")
+    out
+}
+
+fn apps_view(csrf: str) -> str needs { Settings, Native } {
+    let out = "<div class=\"actions\"><h2>Apps</h2><a href=\"/settings?view=add\">Add app</a></div>"
+    for id in products().split(" ") {
+        let row = first_row(query(c"SELECT json_object('last',max(received_at)) FROM reports WHERE platform=?1",[id.clone()]))
+        let last = field(row,"last").as_str() ?? "Never"
+        let state = if paused(id) { " · Paused" } else { "" }
+        out.push("<section class=\"panel\"><h3>${html(product_name(id))}$state</h3>
+            <p><code>$id</code> · ${app_kind(id)} · Last report  ${html(last)}</p>
+            <div class=\"actions\"><a href=\"/setup?app=$id\">Setup</a>")
+        if managed(id) {
+            let action = if paused(id) { "resume" } else { "pause" }
+            let label = if paused(id) { "Resume" } else { "Pause" }
+            out.push("<a href=\"/settings?view=edit&amp;app=$id\">Edit</a>${setting_form(action,csrf)}${hidden_input("id",id)}
+                <button>$label</button></form></div>
+                <details><summary>Remove</summary><p>Reports are kept. Add this id again to see them.</p>
+                ${setting_form("remove",csrf)}${hidden_input("id",id)}<label>Type $id to confirm<input name=\"confirm\" required></label>
+                <button class=\"delete-button\">Remove app</button></form></details>")
+        } else if one(id,Settings.get("","file_ids","")) {
+            out.push("</div><p>Read only. Change this app in icebase.toml and restart.</p>")
+        } else { out.push("</div><p>This default disappears when you add an app. Add the id app to keep using it.</p>") }
+        out.push("</section>")
+    }
+    out
+}
+
+fn server_view(csrf: str) -> str needs { Settings, std.sys.Env } {
+    let out = "<h2>Server</h2><section class=\"panel\"><h3>Site name</h3>"
+    let note = "Read only. Change it in icebase.toml and restart."
+    if locked("site") { out.push("<p>${html(site())}</p><p>$note</p>") }
+    else { out.push("${setting_form("site",csrf)}${text_input("Site name","site",site())}<button>Save name</button></form>") }
+    let days = Settings.get("","retention_days","0")
+    out.push("</section><section class=\"panel\"><h3>Keep reports</h3><p>Zero keeps all reports. A limit permanently deletes older reports across all apps, including removed apps.</p>")
+    if locked("retention_days") { out.push("<p>$days days. $note</p>") }
+    else { out.push("${setting_form("retention_days",csrf)}<label>Days<input type=\"number\" name=\"retention_days\" min=\"0\" max=\"36500\" required value=\"$days\"></label><button>Review changes</button></form>") }
+    out.push("</section><section class=\"panel\"><h3>Dashboard password</h3>")
+    let external = "<p>Read only. Set in the environment or icebase.env.</p>"
+    if locked(ADMIN_KEY) { out.push(external) }
+    else { out.push("${setting_form("password",csrf)}
+        <label>Current password<input type=\"password\" name=\"current_password\" autocomplete=\"current-password\" required></label>
+        <label>New password (12 to 72 bytes)<input type=\"password\" name=\"new_password\" autocomplete=\"new-password\" required></label>
+        <p>Changing the password signs out other sessions.</p><button>Change password</button></form>") }
+    out.push("</section><section class=\"panel\"><h3>MCP token</h3>")
+    if locked(TOKEN_KEY) { out.push(external) }
+    else { out.push("<p>The old token will stop working immediately.</p>${setting_form("token",csrf)}<button>Make a new MCP token</button></form>") }
+    out.push("</section>")
+    out
+}
+
+fn review_retention(now: i64, days: str, csrf: str) -> http.Response needs { Settings, Native, std.sys.Env } {
+    if !database(REPORTS) { return unavailable() }
+    let before = retention_cutoff(now,std.num.parse_i64(days) ?? 0i64)
+    let count = run(c"SELECT count(*) FROM reports WHERE received_at<?1",[before])
+    if count<0 { return unavailable() }
+    settings_shell("Server","<section class=\"panel\"><h2>Review deletion</h2>
+        <p>Delete reports older than $days days from every app, including removed apps. This currently affects $count reports.
+        Issues with no reports left will disappear. This runs on the next request and then hourly. It cannot be undone.</p>
+        ${setting_form("retention_days",csrf)}${hidden_input("retention_days",days)}${hidden_input("confirm",days)}
+        <button>Apply limit</button></form><a href=\"/settings?view=server\">Cancel</a></section>")
+}
+
+fn settings_view(v: Visit, csrf: str) -> http.Response needs { Settings, Native, std.sys.Env } {
+    let id = string(v.params,"app")
+    if v.path=="/setup" {
+        if !product(id) { return http.Response.empty(404) }
+        let scheme = if v.secure { "https" } else { "http" }
+        if !fits(v.host,260,"$WORD.:-[]") { return http.Response.empty(400) }
+        return settings_shell("Apps","<section class=\"panel\"><h2>Set up ${html(product_name(id))}</h2>
+            <dl><dt>Server address</dt><dd><code>$scheme://${html(v.host)}</code></dd><dt>App id</dt><dd><code>$id</code></dd></dl>
+            <a href=\"/settings?view=docs\">Installation guide</a></section>")
+    }
+    if !database(REPORTS) { return unavailable() }
+    let view = string(v.params,"view")
+    let out = match view {
+        "docs" => setup_docs()
+        "add" => app_editor("",csrf)
+        "edit" => if product(id) && managed(id) { app_editor(id,csrf) } else { return http.Response.empty(404) }
+        "server" => server_view(csrf)
+        _ => apps_view(csrf)
+    }
+    if has_settings()==1 {
+        let rows = query(c"SELECT json_object('at',at,'change',change) FROM settings_audit ORDER BY rowid DESC LIMIT 30",[])
+        if rows.is_null() { return unavailable() }
+        out.push("<section class=\"panel\"><h2>Recent changes</h2>")
+        for row in elements(rows).view_of() {
+            out.push("<p>${html(string(row,"at"))} · ${html(string(row,"change"))}</p>")
+        }
+        out.push("</section>")
+    }
+    settings_shell(if view=="server" { "Server" } else { "Apps" },out)
+}

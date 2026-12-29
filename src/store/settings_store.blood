@@ -1,0 +1,95 @@
+namespace icebase
+
+// These tables are created together on the first write. Older servers ignore them.
+fn settings_schema() -> bool needs { Native } {
+    exec(c"CREATE TABLE IF NOT EXISTS dashboard_apps(id TEXT PRIMARY KEY, section TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0)")
+    && exec(c"CREATE TABLE IF NOT EXISTS server_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    && exec(c"CREATE TABLE IF NOT EXISTS settings_audit(at TEXT NOT NULL, change TEXT NOT NULL)")
+}
+
+fn save_value(key: str, value: str) -> bool needs { Native } {
+    value!="" && run(c"INSERT OR REPLACE INTO server_settings VALUES(?1,?2)",[key.clone(),value.clone()])==1
+}
+
+fn setting_literal(value: str) -> str {
+    for b in std.bytes.of_str(value) { if b<32 || b==127 { return "" } }
+    "\"${value.replace("\\","\\\\").replace("\"","\\\"")}\""
+}
+
+// Build the next snapshot inside the writer transaction. Reuse the file parser
+// for ordering, the combined app limit, extra fields and cross-field checks.
+fn snapshot(source: str) -> Configuration needs { Native } {
+    let file = parse_settings(source)
+    let ids = file.values.get_cloned("/file_ids") ?? ""
+    let rows = query(c"SELECT json_object('id',id,'section',section,'paused',paused) FROM dashboard_apps ORDER BY rowid LIMIT 17",[])
+    let server = query(c"SELECT json_object('key',key,'value',value) FROM server_settings LIMIT 5",[])
+    if rows.is_null() || server.is_null() { return bad_config("Cannot read settings.") }
+    let text = source.clone()
+    for row in elements(rows).view_of() {
+        if !one(string(row,"id"),ids) { text.push("\n${string(row,"section")}") }
+    }
+    if text.len()>65536 { return bad_config("Settings exceed 65536 bytes.") }
+    let result = parse_settings(text)
+    if result.error!="" { return result }
+    result.values.insert("/source",source.clone())
+    result.values.insert("/file_ids",ids.clone())
+    for row in elements(rows).view_of() {
+        let id = string(row,"id")
+        if !one(id,ids) {
+            result.values.insert("$id/managed","1")
+            if number(row,"paused")==1 { result.values.insert("$id/paused","1") }
+        }
+    }
+    for row in elements(server).view_of() {
+        let key = string(row,"key")
+        let value = string(row,"value")
+        if one(key,"site retention_days") && !file.values.contains("/$key") {
+            if setting_error(key,value)!="" { return bad_config("Invalid $key.") }
+            result.values.insert("/$key",value.clone())
+        }
+        if key==ADMIN_KEY || key==TOKEN_KEY { result.values.insert("/$key",value.clone()) }
+    }
+    result
+}
+
+fn has_settings() -> i64 needs { Native } {
+    run(c"SELECT count(*) FROM sqlite_master WHERE type='table' AND name='dashboard_apps'",[])
+}
+
+fn initial_settings(values: std.Map<str,str>) -> Configuration needs { Native, std.sys.Env, std.sys.Fs } {
+    let exists = std.sys.Fs.exists("${data_dir()}/icebase.sqlite3") ?? return bad_config("Cannot check settings.")
+    if exists {
+        if !database(REPORTS) { return bad_config("Cannot open settings.") }
+        let present = has_settings()
+        if present<0 { return bad_config("Cannot read settings.") }
+        if present==1 { return snapshot(values.get_cloned("/source") ?? "") }
+    }
+    Configuration { values: values.clone() }
+}
+
+fn paused(id: str) -> bool needs { Settings } { Settings.get(id,"paused","")=="1" }
+fn managed(id: str) -> bool needs { Settings } { Settings.get(id,"managed","")=="1" }
+
+// Keep issue totals and unread counts consistent when only part of an issue expires.
+fn prune_reports(before: str) -> bool needs { Native } {
+    exec(c"CREATE TEMP TABLE IF NOT EXISTS expiring(fp TEXT PRIMARY KEY) WITHOUT ROWID")
+    && exec(c"DELETE FROM expiring")
+    && run(c"INSERT OR IGNORE INTO expiring SELECT issue_fingerprint FROM reports WHERE received_at<?1",[before.clone()])>=0
+    && run(c"DELETE FROM reports WHERE received_at<?1",[before.clone()])>=0
+    && exec(c"UPDATE issues SET (first_seen_at,occurrence_count,viewed_count)=(
+        SELECT coalesce(min(received_at),first_seen_at),count(*),max(0,viewed_count-occurrence_count+count(*))
+        FROM reports WHERE issue_fingerprint=fingerprint) WHERE fingerprint IN (SELECT fp FROM expiring)")
+    && exec(c"DELETE FROM issues WHERE occurrence_count=0 AND fingerprint IN (SELECT fp FROM expiring)")
+}
+
+fn retention_cutoff(now: i64, days: i64) -> str {
+    if days<=0 || days>36500 || days*86400>=now { return "" }
+    stamp(now-days*86400)
+}
+
+fn maintain_reports(now: i64) needs { Settings, Native, std.sys.Env } {
+    let days = std.num.parse_i64(Settings.get("","retention_days","0")) ?? 0i64
+    if days==0 || !Settings.due(now) { return }
+    let before = retention_cutoff(now,days)
+    if before!="" && database(REPORTS) && exec(c"BEGIN IMMEDIATE") { let _ok = finish(prune_reports(before)) }
+}

@@ -14,6 +14,7 @@ from client import contains, equal
 from presence import beat, PATH, RELEASE
 from reports import CRASH, STRICT, FRAME
 from run import credentials, server
+from live_settings import change, visit
 
 
 JAVA = Path("examples/java.toml")
@@ -181,6 +182,17 @@ def neutral_source():
 
 
 neutral_source()
+with running("--config", JAVA) as c:
+    c.login()
+    page = visit(c, "/settings?view=server")
+    contains(page, "Paper Kite", "icebase.toml", "environment")
+    assert "current_password" not in page
+    for action in ["token", "password", "site"]:
+        change(c, action, 403)
+    change(c, "add", id="third")
+    c.post(dict(CRASH, platform="third"))
+    c.post(dict(CRASH, platform="ledger"))
+    assert c.sql("SELECT change FROM settings_audit") == [("add app third",)]
 with tempfile.TemporaryDirectory() as folder:
     malformed(Path(folder))
     escaping(Path(folder))

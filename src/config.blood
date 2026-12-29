@@ -29,8 +29,8 @@ fn decoded_secret(encoded: str) -> Vec<u8> {
     std.enc.base64_decode_vec(std.bytes.of_str(encoded), .Standard) ?? Vec.new<u8>()
 }
 
-fn admin_verifier() -> str needs { std.sys.Env, Native } {
-    checked_verifier(secret(ADMIN_KEY))
+fn admin_verifier() -> str needs { Settings, std.sys.Env, Native } {
+    checked_verifier(decoded_secret(std.sys.Env.var(ADMIN_KEY) ?? Settings.get("",ADMIN_KEY,"")))
 }
 
 fn checked_verifier(bytes: Vec<u8>) -> str needs { Native } {
@@ -40,8 +40,8 @@ fn checked_verifier(bytes: Vec<u8>) -> str needs { Native } {
     }
 }
 
-fn mcp_digest() -> str needs { std.sys.Env } {
-    checked_digest(std.sys.Env.var(TOKEN_KEY) ?? "")
+fn mcp_digest() -> str needs { Settings, std.sys.Env } {
+    checked_digest(std.sys.Env.var(TOKEN_KEY) ?? Settings.get("",TOKEN_KEY,""))
 }
 
 fn checked_digest(value: str) -> str {

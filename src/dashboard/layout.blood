@@ -142,12 +142,13 @@ fn inbox(d: Desk, rows: std.json.Value) -> str needs { Settings } {
     out
 }
 
-fn desk_html(d: Desk, rows: std.json.Value, short: i64, long: i64, error: str, charts: str, detail: str) -> str needs { Settings } {
+fn desk_html(d: Desk, rows: std.json.Value, short: i64, long: i64, error: str, charts: str, detail: str, settings_link: bool) -> str needs { Settings } {
+    let link = if settings_link { "<a class=\"privacy-note\" href=\"/settings\">Settings</a>" } else { "" }
     let out = "$HEAD<body>
 <header class=\"topbar\">
     <div><span class=\"eyebrow\">${html(site())}</span><h1>Diagnostics desk</h1></div>
     <div class=\"live-presence\"><span><strong>$short</strong> active / 5 min</span><span><strong>$long</strong> active / 30 min</span></div>
-    <div class=\"topbar-actions\"><span class=\"privacy-note\">Anonymous reports only</span><form class=\"signout-form\" method=\"post\" action=\"?\"><input type=\"hidden\" name=\"action\" value=\"logout\">${csrf_field(d.csrf)}<button type=\"submit\">Sign out</button></form></div>
+    <div class=\"topbar-actions\"><span class=\"privacy-note\">Anonymous reports only</span>${link}<form class=\"signout-form\" method=\"post\" action=\"?\"><input type=\"hidden\" name=\"action\" value=\"logout\">${csrf_field(d.csrf)}<button type=\"submit\">Sign out</button></form></div>
 </header>
 <main class=\"shell\">
         ${notice(error)}    <nav class=\"filters product-tabs\" aria-label=\"Product\">

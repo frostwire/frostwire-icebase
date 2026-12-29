@@ -11,6 +11,7 @@ fn problem(status: u16, code: str) -> http.Response {
 }
 
 fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings, Native, std.sys.Random, std.sys.Env, std.sys.Clock } {
+    maintain_reports(now)
     let path = std.text.from_utf8_slice(req.path()) ?? ""
     let header = req.header("Content-Type") ?? ""
     let media = std.text.ascii_lower_str(split_first(header, ";").before.trim())
@@ -19,7 +20,8 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings
     if path == "/mcp" || path == "/mcp.php" { return mcp(req, now, json) }
     // A person who opens the bare address in a browser wants the dashboard.
     if path == "/" && req.method() == .Get && (req.header("Accept") ?? "").contains("text/html") { return redirect(303,"admin") }
-    if path == "/admin" || path == "/admin.php" { return protected_page(admin(req,now,media)) }
+    if path=="/settings.css" { return protected_page(http.Response.text(200,SETTINGS_STYLE.clone()).with_content_type("text/css")) }
+    if one(path,"/admin /admin.php /settings /setup") { return protected_page(admin(req,now,media)) }
     if path == "/admin.css" || path == "/admin.js" {
         if req.method() != .Get && req.method() != .Head { return http.Response.empty(405) }
         if path == "/admin.css" { return protected_page(http.Response.text(200,stylesheet()).with_content_type("text/css")) }
@@ -40,12 +42,12 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings
     }
     if presence {
         if !valid_presence(body) { return problem(400, "invalid_presence") }
-        if heartbeat(body, now) { return http.Response.json(200, Accepted { accepted: true }) }
+        if paused(field(body,"platform").as_str() ?? primary()) || heartbeat(body, now) { return http.Response.json(200, Accepted { accepted: true }) }
     } else {
         if !valid_report(body) { return problem(400, "invalid_report") }
         if probe {
             if save(body,now,true) { return http.Response.text(200,"icebase-rolled-back") }
-        } else if dropped(body) || save(body, now,false) { return http.Response.json(202, Accepted { accepted: true }) }
+        } else if paused(string(body,"platform")) || dropped(body) || save(body, now,false) { return http.Response.json(202, Accepted { accepted: true }) }
     }
     problem(503, "temporarily_unavailable")
 }
@@ -65,7 +67,11 @@ layer App.Icebase: http.App needs { Settings, Native, std.sys.Random, std.sys.En
         b.add(.Post, "/mcp.php", 9)?
         b.add(.Get, "/admin.php", 10)?
         b.add(.Post, "/admin.php", 11)?
-        b.add(.Post, "/private/map", 12)?
+        b.add(.Post, "/private/map", 16)?
+        b.add(.Get, "/settings", 12)?
+        b.add(.Post, "/settings", 13)?
+        b.add(.Get, "/setup", 14)?
+        b.add(.Get, "/settings.css", 15)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -100,7 +106,15 @@ fn chosen_port(values: std.Map<str,str>) -> u16 needs { std.sys.Env } {
 }
 
 fn listen(values: std.Map<str,str>, port: u16) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError, http.RouteConflict } {
-    provide { Settings.File(values), App.Icebase } {
+    let config = initial_settings(values)
+    if config.error!="" { return fail_start(config.error)? }
+    let state = std.sync.Mutex.new(move config.values)
+    defer std.sync.Mutex.into_inner(move state)
+    serve_live(state,port)?
+}
+
+fn serve_live(state: std.sync.Mutex<std.Map<str,str>>, port: u16) -> u8 needs { std.sys.Host, Native } fails { std.sys.IoError, http.RouteConflict } {
+    provide { Settings.Live(state), App.Icebase } {
         let options = http.ServeOptions { max_conns: 512, config: http.Config { max_body: 131072 } }
         let listener = open_port(port) ?? return fail_start("port $port is taken by another program")?
         defer std.sys.Net.close_quiet(move listener)
