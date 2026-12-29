@@ -74,13 +74,22 @@ final class Reporter {
     }
 
     void historical(String[] release,String event,String importance,StackTraceElement[] stack) {
+        historical(release,event,importance,stack,null);
+    }
+
+    void historical(String[] release,String event,String importance,StackTraceElement[] stack,StringBuilder frames) {
         String version=release==null ? "0" : release[0], build=release==null ? "0" : release[1];
         boolean anr=stack!=null;
-        Json json=wire.report(anr ? "strictmode" : "crash",version,build);
-        if (anr) json.put("violation_class",wire.tagged(event)).put("violation_count",1);
-        else json.put("exception_class",wire.tagged("system-exit:"+importance+":"+event));
-        json.put("stack_frames",wire.frames(stack));
-        wire.map(json,stack,null);
+        Json json=wire.report(anr ? "strictmode" : "process_exit",version,build);
+        if (anr) {
+            json.put("violation_class",wire.tagged(event)).put("violation_count",1);
+            json.put("stack_frames",wire.frames(stack));
+            wire.map(json,stack,null);
+        } else {
+            // Keep these last so an old server can be retried from the same spool file.
+            json.put("reason",event).put("importance",importance);
+            if (frames!=null) json.put("native_frames",frames);
+        }
         if (enabled && !purge) delivery.store(json.toString());
     }
 

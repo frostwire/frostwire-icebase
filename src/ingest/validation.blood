@@ -106,6 +106,7 @@ fn valid_report(r: std.json.Value) -> bool needs { Settings } {
         let fields = event_spec(kind).after
         if fields!="" { return server_event(r,fields) }
         let complete = match kind {
+            "process_exit" => app_kind(platform)=="android" && required(r,"reason importance")
             "watchdog" => has(r, "missed_heartbeats")
             "crash" => required(r, "exception_class stack_frames")
             "strictmode" => required(r, "violation_class violation_count")
@@ -119,6 +120,25 @@ fn valid_report(r: std.json.Value) -> bool needs { Settings } {
         for i in 0..keys.len() {
             let k = keys.get(i)
             let v = values.get(i)
+            if k=="r8_map_id" && app_kind(platform)=="android" {
+                let hex = (v.as_str() ?? "").strip_prefix("r8-map-id-") ?? ""
+                if hex.len()!=64 || !fits(hex,64,"0123456789abcdefABCDEF") { return false }
+                continue
+            }
+            if kind=="process_exit" {
+                if k=="reason" {
+                    if !one(string(r,k),"native low_memory excessive_resource initialization foreground_service") { return false }
+                    continue
+                }
+                if k=="importance" {
+                    if !one(string(r,k),"foreground foreground_service visible perceptible service cached gone unknown") { return false }
+                    continue
+                }
+                if k=="native_frames" {
+                    if string(r,"reason")!="native" || !native_frames(v) { return false }
+                    continue
+                }
+            }
             let ok = core_field(r,k,v,kind,cli) ?? one(k,Settings.get(platform,"fields",""))
             if !ok { return false }
         }

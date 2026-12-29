@@ -57,7 +57,9 @@ public class ExitTest {
         assertEquals(data,5,data.split("\n").length);
         assertTrue(data,data.contains("\"violation_class\":\"input\""));
         assertTrue(data,data.contains("demo.Ui"));
-        assertTrue(data,data.contains("system-exit:foreground:native"));
+        assertTrue(data,data.contains("\"report_type\":\"process_exit\""));
+        assertTrue(data,data.contains("\"reason\":\"native\",\"importance\":\"foreground\""));
+        assertEquals(android.os.Build.VERSION.SDK_INT>=31,data.contains("\"native_frames\":[]"));
         assertTrue(data,data.contains("\"app_build\":\"41\""));
         assertFalse(data,data.toLowerCase().contains("private"));
         start(app);

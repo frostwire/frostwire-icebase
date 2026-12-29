@@ -1,3 +1,7 @@
+UNRELEASED
+
+  - Android exits show the reason, importance and native crash frames when available. Older servers still get a crash report.
+
 1.2.0 2026-12-28
 
   - The first release of the server: one program of about 3 MB, with SQLite inside, for Linux on x86_64 and aarch64,

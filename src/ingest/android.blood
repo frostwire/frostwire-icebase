@@ -1,0 +1,53 @@
+namespace icebase
+
+fn native_frames(v: std.json.Value) -> bool {
+    if !v.is_array() || v.len()>64 { return false }
+    for f in elements(v).view_of() {
+        if f.len()!=4 || !fits(string(f,"library"),128,"$WORD.+-")
+            || !fits(string(f,"rel_pc"),16,"0123456789abcdef") { return false }
+        let name = field(f,"function").as_str() ?? return false
+        let build = field(f,"build_id").as_str() ?? return false
+        if name!="" && !fits(name,200,"$WORD$$.:<>,~ *()&+[]-") { return false }
+        if build!="" && !fits(build,128,"0123456789abcdef") { return false }
+    }
+    true
+}
+
+fn exit_key(r: std.json.Value) -> str {
+    let key = "process_exit|${string(r,"platform")}|${string(r,"reason")}"
+    let n = 0u64
+    for f in elements(field(r,"native_frames")).view_of() {
+        if n==8 { break }
+        let build = string(f,"build_id")
+        if build=="" { build="build:${string(r,"app_build")}" }
+        key.push("|${string(f,"library")}|$build|${string(f,"rel_pc")}")
+        n+=1
+    }
+    key
+}
+
+fn exit_title(r: std.json.Value) -> str {
+    match string(r,"reason") {
+        "low_memory" => "Low memory"
+        "excessive_resource" => "Excessive resource use"
+        "initialization" => "Initialization failure"
+        "foreground_service" => "Foreground service timeout"
+        _ => {
+            let f = first_row(field(r,"native_frames"))
+            if f.is_null() { return "Native crash" }
+            let place = string(f,"function")
+            if place.trim()=="" { place="0x${string(f,"rel_pc")}" }
+            clean_title("Native crash in ${string(f,"library")} at $place")
+        }
+    }
+}
+
+fn exit_trace(r: std.json.Value) -> str {
+    let out = "${exit_title(r)}\nImportance: ${string(r,"importance")}"
+    for f in elements(field(r,"native_frames")).view_of() {
+        out.push("\n\tat ${string(f,"library")}+0x${string(f,"rel_pc")} ${string(f,"function")}")
+        let build = string(f,"build_id")
+        if build!="" { out.push(" (build $build)") }
+    }
+    out
+}

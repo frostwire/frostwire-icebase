@@ -31,7 +31,6 @@ final class Exits {
                     reporter.historical(release,Anr.reason(exit.getDescription()),importance,Anr.read(trace(exit)));
                     continue;
                 case ApplicationExitInfo.REASON_CRASH_NATIVE:
-                    // Tombstone reads the frames, once the server accepts them.
                     event="native";
                     break;
                 case ApplicationExitInfo.REASON_LOW_MEMORY: event="low_memory"; break;
@@ -41,7 +40,10 @@ final class Exits {
                     if (!Anr.reason(exit.getDescription()).equals("foreground_service")) continue;
                     event="foreground_service";
             }
-            reporter.historical(release,event,importance,null);
+            StringBuilder frames=null;
+            if (event.equals("native") && android.os.Build.VERSION.SDK_INT>=31)
+                frames=Tombstone.json(trace(exit));
+            reporter.historical(release,event,importance,null,frames);
         }
         new History(Process.myPid(),start,newest,config.version,config.build).save(path);
     }

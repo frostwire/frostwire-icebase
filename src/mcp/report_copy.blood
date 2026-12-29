@@ -91,6 +91,7 @@ fn stack_trace(r: std.json.Value) -> str needs { Settings } {
         if stack.len() == 0 { out.push("\n\tno function names on this system") }
         return out
     }
+    if kind=="process_exit" { return exit_trace(r) }
     let event = event_spec(kind).before
     if event!="" {
         if stack.len()==0 { return "$event (no stack available)" }
@@ -128,6 +129,7 @@ fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str 
     if report.is_null() || offset == 9223372036854775807 { return out }
     out.push("\nReport ${offset+1} of $count\n${string(report,"version")} (${string(report,"build")})\n")
     out.push("${string(report,"platform")} / ${string(report,"type")} / ${string(report,"received")}\n")
+    if string(report,"type")=="process_exit" { out.push("Importance across exits: ${string(report,"distribution")}\n") }
     let details = parse_body(std.bytes.of_str(string(report,"payload")), 7)
     for spec in environment(string(details,"platform")).lines() {
         let pair = split_first(spec, ":")

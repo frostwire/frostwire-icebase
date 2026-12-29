@@ -15,6 +15,7 @@ fn own_function(r: std.json.Value) -> str needs { Settings } {
 fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
     let kind = string(r, "report_type")
     let platform = string(r, "platform")
+    if kind=="process_exit" { return exit_key(r) }
     let key = "$kind|$platform|"
     if app_kind(platform)=="native" {
         if kind == "stall" {

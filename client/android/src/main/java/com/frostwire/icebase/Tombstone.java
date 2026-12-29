@@ -11,6 +11,16 @@ final class Tombstone {
         long pc;
     }
 
+    static StringBuilder json(InputStream input) {
+        StringBuilder out=new StringBuilder("[");
+        for (Frame f : read(input)) {
+            if (out.length()>1) out.append(',');
+            out.append(new Json().put("library",f.library).put("function",f.function)
+                .put("build_id",f.build.toLowerCase(Locale.ROOT)).put("rel_pc",Long.toHexString(f.pc)));
+        }
+        return out.append(']');
+    }
+
     static List<Frame> read(InputStream input) {
         if (input==null) return Collections.emptyList();
         try (InputStream stream=input) {
@@ -45,7 +55,7 @@ final class Tombstone {
                 }
                 if (key==tid && thread!=null) return frames(thread,tid);
             }
-        } catch (IOException ignored) {}
+        } catch (IOException | RuntimeException ignored) {}
         return Collections.emptyList();
     }
 

@@ -25,6 +25,7 @@ fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str ne
     let pretty = std.json.encode_pretty_with(details,std.json.PrettyOptions { indent: 4, escape_non_ascii: true })
     let out = "                                            <nav class=\"report-nav\" aria-label=\"Report history\">$prev<span>Report ${pos+1} of $count</span>$next</nav>
                                                 <article class=\"report\"><div class=\"report-meta\"><strong>$version ($build)</strong><span>$platform / $kind / ${html(received)}</span></div><dl class=\"report-environment\">"
+    if kind=="process_exit" { out.push("<div><dt>Importance across exits</dt><dd>${html(string(report,"distribution"))}</dd></div>") }
     for spec in environment(string(details,"platform")).lines() {
         let pair = split_first(spec,":")
         let v = field(details,pair.before)

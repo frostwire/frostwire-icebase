@@ -22,6 +22,35 @@ final class Transport {
     }
 
     boolean post(String json, boolean beat) throws IOException {
+        try { return exchange(json,beat); }
+        catch (Rejected old) {
+            if (beat) return true;
+            String retry=legacy(json,config.tag);
+            if (retry==null) return true;
+            try { return exchange(retry,false); }
+            catch (Rejected permanent) { return true; }
+        }
+    }
+
+    // Only the fixed suffix emitted by Reporter. Never retry an uncertain delivery.
+    static String legacy(String json,String tag) {
+        int start=json.lastIndexOf(",\"reason\":\"");
+        if (start>=0 && json.contains("\"report_type\":\"process_exit\"")) {
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+                ",\"reason\":\"([a-z_]{1,32})\",\"importance\":\"([a-z_]{1,32})\"[,}]").matcher(json);
+            if (!m.region(start,json.length()).lookingAt()) return null;
+            return json.substring(0,start).replace("\"report_type\":\"process_exit\"","\"report_type\":\"crash\"")
+                +",\"exception_class\":\""+tag+"system-exit:"+m.group(2)+":"+m.group(1)+"\",\"stack_frames\":[]}";
+        }
+        String plain=json.replaceFirst(",\"r8_map_id\":\"r8-map-id-[0-9a-fA-F]{64}\"","");
+        return json.equals(plain) ? null : plain;
+    }
+
+    private static final class Rejected extends IOException {
+        private static final long serialVersionUID=1L;
+    }
+
+    private boolean exchange(String json,boolean beat) throws IOException {
         URI u = config.url;
         boolean secure = "https".equals(u.getScheme());
         int port = u.getPort() < 0 ? (secure ? 443 : 80) : u.getPort();
@@ -65,7 +94,7 @@ final class Transport {
             if (b != '\n' || n < 4 || !headers.substring(n - 4).equals("\r\n\r\n")) continue;
             String h = headers.toString();
             // Permanent payload errors must not jam the entire queue.
-            if (h.startsWith("HTTP/1.0 400 ") || h.startsWith("HTTP/1.1 400 ")) return true;
+            if (h.startsWith("HTTP/1.0 400 ") || h.startsWith("HTTP/1.1 400 ")) throw new Rejected();
             if (!h.startsWith("HTTP/1.0 " + status + " ") && !h.startsWith("HTTP/1.1 " + status + " ")) return false;
             boolean length = false;
             for (String header : h.split("\\r\\n")) {

@@ -57,7 +57,11 @@ fn issue_page(f: IssueFilter) -> std.json.Value needs { Settings, Native } {
 
 fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
     query(c"SELECT json_object('received',received_at,'type',report_type,'platform',platform,
-        'version',app_version,'build',app_build,'payload',payload_json)
+        'version',app_version,'build',app_build,'payload',payload_json,
+        'distribution',CASE WHEN report_type='process_exit' THEN
+            (SELECT group_concat(level||' '||n,', ') FROM
+                (SELECT json_extract(payload_json,'$.importance') level,count(*) n FROM reports
+                 WHERE issue_fingerprint=?1 AND json_valid(payload_json) GROUP BY level ORDER BY level)) END)
         FROM reports WHERE issue_fingerprint=?1 ORDER BY id DESC LIMIT 1 OFFSET ?2",
         [fp.clone(), "$offset"])
 }

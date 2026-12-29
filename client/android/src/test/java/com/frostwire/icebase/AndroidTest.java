@@ -67,6 +67,8 @@ class AndroidTest {
 
     @Test void nativeFrames() throws Exception {
         byte[] data = join(thread(2,"private.so"),thread(7,"/data/app/libdemo.so"),bytes(48,7));
+        String json=Tombstone.json(new ByteArrayInputStream(data)).toString();
+        assertEquals("[{\"library\":\"libdemo.so\",\"function\":\"draw\",\"build_id\":\"ab12\",\"rel_pc\":\"12c\"}]",json);
         var frames = Tombstone.read(new ByteArrayInputStream(data));
         assertEquals(1,frames.size());
         var f = frames.get(0);

@@ -70,11 +70,14 @@ delivered cannot be recalled. Include any additional fields in your notice.
   250 ms apart produce a stall. Debugging, inactivity, sleep and long
   scheduling gaps reset the timer. This can miss stalls during slow I/O.
 * Native crashes, low memory, excessive resource use, initialization failure
-  and foreground service timeouts use one empty-stack crash per exit with
-  a synthetic class `system-exit:IMPORTANCE:REASON`. A foreground service
-  ANR is counted once as a stall. Native tombstones are not read until
-  the [server supports their frames](DESIGN.md#android-exit-ingestion). Exit
-  reports do not increment crash or stall totals for the new session.
+  and foreground service timeouts each send one `process_exit` with importance.
+  From API 31 the adapter reads up to 1 MiB of the native tombstone and sends
+  up to 64 frames of the crashing thread. Only library basenames, symbols,
+  build IDs and relative offsets leave the phone. A missing or broken trace
+  still gives an exit. A foreground service ANR counts once as a stall.
+  Earlier exits never increment the new session's crash or stall totals.
+  On HTTP 400 the adapter retries once as an empty-stack crash named
+  `system-exit:IMPORTANCE:REASON`. Network failures keep the original queued.
 * For R8 builds add `field.r8_map_id = "text:74 R8 map"` under the Android
   app on the server **before** calling `.mapIds(true)`. The adapter then
   emits at most one exact `r8-map-id-` plus 64 hex digits found in a frame.
