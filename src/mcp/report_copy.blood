@@ -74,6 +74,8 @@ fn frame_lines(stack: std.json.Value) -> str {
         let source = if line == -2 { "Native Method" } else if line == -1 { "Unknown Source" }
             else { "${last_part(cls,".")}.java:$line" }
         out.push("\n\tat $cls.${string(f,"method")}($source)")
+        if has(f,"unresolved") { out.push(" [unresolved]") }
+        if has(f,"synthesized") { out.push(" [synthesized]") }
     }
     out
 }
@@ -136,7 +138,7 @@ fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str 
         let v = field(details, pair.before)
         if !v.is_null() { out.push("${pair.after}: ${environment_value(pair.before,v)}\n") }
     }
-    out.push("\nStack trace:\n${stack_trace(details)}\n")
+    out.push("\nStack trace:\n${stack_trace(readable(details))}\n")
     out
 }
 

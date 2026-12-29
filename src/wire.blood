@@ -38,6 +38,10 @@ fn normalize(v: std.json.Value) -> std.json.Value {
             let pos = 0u64
             while pos < names.len() && names.get(pos) != k { pos += 1 }
             let child = normalize(values.get(i))
+            // Only legacy lists accept {} and objects keyed "0", "1", ...
+            if k=="native_frames" && child.is_array() && values.get(i).is_object() {
+                child=std.json.Value.Null
+            }
             if pos < names.len() { fields.set(pos, move child) }
             else {
                 // Preserve oversize collections for rejection. Null could select a default.

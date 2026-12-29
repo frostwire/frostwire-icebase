@@ -33,6 +33,9 @@ public class ExitTest {
         Application app=RuntimeEnvironment.getApplication();
         File root=app.getNoBackupFilesDir();
         String trace="\"main\" tid=1\n  at demo.Ui.paint(Private.java:23)\n";
+        // tid 7, thread 7, rel_pc 42. The absolute PC and path must stay local.
+        byte[] nativeTrace={48,7,(byte)130,1,25,8,7,18,21,34,19,8,42,16,99,50,13,
+            '/','p','r','i','v','a','t','e','/','a','.','s','o'};
         long time=System.currentTimeMillis()-5000;
         try (DataOutputStream out=new DataOutputStream(new FileOutputStream(new File(root,"icebase-android")))) {
             out.writeInt(12);
@@ -48,7 +51,7 @@ public class ExitTest {
                 ApplicationExitInfoBuilder.newBuilder().setPid(12).setProcessName(Application.getProcessName())
                     .setTimestamp(time+kind).setReason(kind).setImportance(100)
                     .setDescription("Input dispatching timed out private")
-                    .setTraceInputStream(new ByteArrayInputStream(trace.getBytes())).build());
+                    .setTraceInputStream(new ByteArrayInputStream(kind==ApplicationExitInfo.REASON_CRASH_NATIVE ? nativeTrace : trace.getBytes())).build());
         }
         start(app);
         for (int i=0;i<200 && rows(root).split("\n").length<5;i++) Thread.sleep(10);
@@ -59,7 +62,7 @@ public class ExitTest {
         assertTrue(data,data.contains("demo.Ui"));
         assertTrue(data,data.contains("\"report_type\":\"process_exit\""));
         assertTrue(data,data.contains("\"reason\":\"native\",\"importance\":\"foreground\""));
-        assertEquals(android.os.Build.VERSION.SDK_INT>=31,data.contains("\"native_frames\":[]"));
+        assertEquals(android.os.Build.VERSION.SDK_INT>=31,data.contains("\"native_frames\":[{\"library\":\"a.so\",\"function\":\"\",\"build_id\":\"\",\"rel_pc\":\"2a\"}]"));
         assertTrue(data,data.contains("\"app_build\":\"41\""));
         assertFalse(data,data.toLowerCase().contains("private"));
         start(app);

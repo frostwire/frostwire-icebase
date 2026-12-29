@@ -67,7 +67,7 @@ fn report_at(fp: str, offset: i64) -> std.json.Value needs { Native } {
 }
 
 fn title_report(row: std.json.Value) -> std.json.Value {
-    parse_body(std.bytes.of_str(string(row, "oldest")), 7)
+    readable(parse_body(std.bytes.of_str(string(row, "oldest")), 7))
 }
 
 fn resolve(prefix: str) -> std.json.Value needs { Native } {

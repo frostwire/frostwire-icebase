@@ -68,6 +68,8 @@ server {
         proxy_set_header Content-Type $content_type;
         proxy_set_header Cookie $http_cookie;
         proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Map-App $http_x_map_app;
+        proxy_set_header X-Map-Offset $http_x_map_offset;
         proxy_set_header Origin $http_origin;
         proxy_set_header Referer $http_referer;
         proxy_set_header Sec-Fetch-Site $http_sec_fetch_site;

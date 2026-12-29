@@ -12,6 +12,7 @@ from run import credentials, server
 target = Namespace(target="command", command=["./icebase", "--config", "examples/frostwire.toml"])
 with server(target, credentials(), "android") as c:
     c.login()
+    c.request("/private/map",b"",404,media="application/octet-stream",headers=c.auth)
     body = dict(JAVA, platform="android", report_type="process_exit", reason="native", importance="foreground")
     frame = dict(library="libdemo.so", function="draw<T>&", build_id="abc", rel_pc="12c")
     report = dict(body, native_frames=[frame])
@@ -21,7 +22,8 @@ with server(target, credentials(), "android") as c:
     contains(c.tool("get_issue", fingerprint=fp), "Native crash in libdemo.so at draw", "draw<T>&", "foreground 1", "gone 1")
     contains(c.page("?product=android&issue="+fp), "draw&lt;T&gt;&amp;", "gone 1")
     for change in [dict(platform="desktop"), dict(reason="low_memory"), dict(importance="private"),
-                   dict(exception_class="A"), dict(stack_frames=[]), dict(native_frames=[frame]*65)]:
+                   dict(exception_class="A"), dict(stack_frames=[]), dict(native_frames={}),
+                   dict(native_frames={"0":frame}), dict(native_frames=[frame]*65)]:
         c.report(report | change, False)
     for bad in [dict(library="/private"), dict(build_id="FF"), dict(rel_pc="1"*17),
                 dict(function=None), dict(function="a/b"), dict(pc=0)]:

@@ -1,5 +1,6 @@
 UNRELEASED
 
+  - Upload private R8 maps on Linux or macOS to read Android stacks and group crashes by the original code.
   - Android exits show the reason, importance and native crash frames when available. Older servers still get a crash report.
 
 1.2.0 2026-12-28

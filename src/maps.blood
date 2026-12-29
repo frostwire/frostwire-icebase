@@ -1,0 +1,127 @@
+namespace icebase
+
+fn map_command(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } fails { std.sys.IoError } {
+    if Native.system()==2 { return fail_start("maps need Linux or macOS")? }
+    let action=args.get(1) ?? ""
+    if action=="upload" && args.len()==3 {
+        let sent=provide { std.mem.Arena } {
+            Native.upload(std.ffi.CStr.from_str(args.get(2) ?? "") ?? c"")
+        }
+        if sent!=1 { return fail_start("map upload failed. Check ICEBASE_URL, ICEBASE_MAP_TOKEN and the map")? }
+        return 0
+    }
+    let opts=std.Map.new<str,str>()
+    let i=2u64
+    while i<args.len() {
+        let key=args.get(i) ?? ""
+        let value=args.get(i+1) ?? ""
+        if value=="" || !one(key,"--app --build --input --output") || opts.contains(key) { break }
+        opts.put(key.clone(),value.clone())
+        i+=2
+    }
+    if action!="pack" || i!=10 || i!=args.len() { return fail_start("map pack --app ID --build BUILD --input FILE --output FILE, or map upload FILE")? }
+    if setting_error("id",opts.get_cloned("--app") ?? "")!="" { return fail_start("invalid map application id")? }
+    let packed=provide { std.mem.Arena } {
+        Native.pack(std.ffi.CStr.from_str(opts.get_cloned("--app") ?? "") ?? c"",
+            std.ffi.CStr.from_str(opts.get_cloned("--build") ?? "") ?? c"",
+            std.ffi.CStr.from_str(opts.get_cloned("--input") ?? "") ?? c"",
+            std.ffi.CStr.from_str(opts.get_cloned("--output") ?? "") ?? c"")
+    }
+    if packed!=1 { return fail_start("cannot pack map. Check paths, R8 format, full map ID and hash")? }
+    0
+}
+
+fn map_upload(req: http.Request,media: str) -> http.Response needs { Settings, Native, std.sys.Env } {
+    let digest=checked_digest(std.sys.Env.var("ICEBASE_MAP_TOKEN_SHA256") ?? "")
+    if digest=="" || digest==mcp_digest() { return http.Response.empty(404) }
+    if (req.header("Origin") ?? "")!="" || !authorized(req.header("Authorization") ?? "",digest) {
+        return http.Response.empty(403)
+    }
+    if req.method()!=.Post || media!="application/octet-stream" { return http.Response.empty(415) }
+    let app=req.header("X-Map-App") ?? ""
+    let offset=std.num.parse_i32(req.header("X-Map-Offset") ?? "") ?? -1i32
+    if offset<0 || !product(app) || app_kind(app)!="android" { return http.Response.empty(400) }
+    if offset==0 {
+        let bytes=req.body_bytes()
+        if bytes.len<256 { return http.Response.empty(400) }
+        let end=89u64
+        while end<121 && bytes[end]!=0 { end+=1 }
+        let build=std.text.from_utf8_slice(bytes[89..end]) ?? ""
+        if !release_value(Settings.get(app,"build","token"),build) { return http.Response.empty(400) }
+    }
+    let code=provide { std.mem.Arena } {
+        Native.chunk(std.ffi.CStr.from_str(data_dir()) ?? c"",std.ffi.CStr.from_str(app) ?? c"",offset,req.body_bytes())
+    }
+    http.Response.empty(code.to_u16())
+}
+
+// Store a snapshot alongside the received fields. A later map upload must
+// never silently change the title of a previously grouped report.
+fn with_field(v: std.json.Value,key: str,value: std.json.Value) -> std.json.Value {
+    if v is .Object { keys,values } {
+        let names=keys.clone()
+        let fields=values.clone()
+        for i in 0..keys.len() {
+            if keys.get(i)==key {
+                fields.set(i,value.clone())
+                return .Object { keys:move names,values:move fields }
+            }
+        }
+        names.push(key.clone())
+        fields.push(value.clone())
+        return .Object { keys:move names,values:move fields }
+    }
+    v.clone()
+}
+
+fn readable(r: std.json.Value) -> std.json.Value {
+    let mapped=field(r,"_r8")
+    let out=r.clone()
+    for key in ["stack_frames","cause_frames"] {
+        if has(mapped,key) { out=with_field(out,key,field(mapped,key)) }
+    }
+    out
+}
+
+priv fn mapped_stack(stack: std.json.Value,found: bool,mut unresolved: bool) -> std.json.Value needs { Native } {
+    let items=std.buf.new<std.json.Value>()
+    let data=Vec.filled<u8>(8192,0)
+    for f in elements(stack).view_of() {
+        if items.len()>=64 { break }
+        let n=0i32
+        if found {
+            n=provide { std.mem.Arena } {
+                Native.translate(std.ffi.CStr.from_str(string(f,"class")) ?? c"",
+                    std.ffi.CStr.from_str(string(f,"method")) ?? c"",number(f,"line"),mut data.items.slice_mut(0,8192))
+            }
+        }
+        if n>0 {
+            let chain=parse_body(data.items.slice(0,n.to_u64()),2)
+            for frame in elements(chain).view_of() {
+                if items.len()<64 { items.push(frame.clone()) }
+            }
+        } else {
+            unresolved=true
+            items.push(with_field(f,"unresolved",parse_body(b"true",1)))
+        }
+    }
+    .List { items:move items }
+}
+
+fn translated(r: std.json.Value) -> std.json.Value needs { Native, Settings, std.sys.Env } {
+    let id=string(r,"r8_map_id").strip_prefix("r8-map-id-") ?? return r.clone()
+    let app=string(r,"platform")
+    if app_kind(app)!="android" || !has(r,"stack_frames") { return r.clone() }
+    let found=provide { std.mem.Arena } {
+        Native.map_open(std.ffi.CStr.from_str(data_dir()) ?? c"",std.ffi.CStr.from_str(app) ?? c"",
+            std.ffi.CStr.from_str(string(r,"app_build")) ?? c"",std.ffi.CStr.from_str(std.text.ascii_lower_str(id)) ?? c"")
+    }
+    defer Native.map_close()
+    let unresolved=false
+    let mapped=std.json.Value.parse_bytes(b"{}") ?? return r.clone()
+    for key in ["stack_frames","cause_frames"] {
+        if has(r,key) { mapped=with_field(mapped,key,mapped_stack(field(r,key),found==1,mut unresolved)) }
+    }
+    if unresolved { mapped=with_field(mapped,"unresolved",parse_body(b"true",1)) }
+    with_field(r,"_r8",mapped)
+}

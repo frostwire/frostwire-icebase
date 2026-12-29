@@ -46,7 +46,7 @@ public final class IcebaseAndroid {
      * @return this builder */
     public IcebaseAndroid tag(String value) { tag=value; return this; }
     /** Includes validated R8 map IDs.
-     * @param value true when the server declares r8_map_id as text:74
+     * @param value true to send a full map ID from the stack when available
      * @return this builder */
     public IcebaseAndroid mapIds(boolean value) { maps=value; return this; }
     /** Supplies dynamic fields.

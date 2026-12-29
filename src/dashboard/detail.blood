@@ -34,7 +34,7 @@ fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str ne
             out.push("<div><dt>${html(pair.after)}</dt><dd>$value</dd></div>")
         }
     }
-    out.push("</dl><div class=\"report-tabs\" role=\"tablist\" aria-label=\"Report representation\"><button type=\"button\" class=\"report-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"trace-$id\" data-report-panel=\"trace-$id\">Stack trace</button><button type=\"button\" class=\"report-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"json-$id\" data-report-panel=\"json-$id\">JSON</button></div><pre id=\"trace-$id\" class=\"report-panel\" role=\"tabpanel\">${html(stack_trace(details))}</pre><pre id=\"json-$id\" class=\"report-panel\" role=\"tabpanel\" hidden>${html(pretty)}</pre></article>
+    out.push("</dl><div class=\"report-tabs\" role=\"tablist\" aria-label=\"Report representation\"><button type=\"button\" class=\"report-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"trace-$id\" data-report-panel=\"trace-$id\">Stack trace</button><button type=\"button\" class=\"report-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"json-$id\" data-report-panel=\"json-$id\">JSON</button></div><pre id=\"trace-$id\" class=\"report-panel\" role=\"tabpanel\">${html(stack_trace(readable(details)))}</pre><pre id=\"json-$id\" class=\"report-panel\" role=\"tabpanel\" hidden>${html(pretty)}</pre></article>
                     ")
     out
 }

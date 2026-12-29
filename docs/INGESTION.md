@@ -34,6 +34,37 @@ Native uses the [CLI fields](PARITY.md#cli). The inventory describes the
 compatibility configuration. Report version and build grammars, extra fields,
 stall filters and labels depend on your file. Server applications also accept the following extension.
 
+### Android reports and maps
+
+For `kind = "android"`, `process_exit` requires the usual JVM envelope,
+`reason` and `importance`. Only reason `native` allows `native_frames`.
+See the [exact enums, frame limits and grouping rules](DESIGN.md#android-exit-ingestion).
+One report counts as one exit. Importance appears across the issue in
+dashboard detail and MCP get_issue. ANRs remain strictmode reports.
+The 64 KiB report cap still applies.
+
+The optional Android string `r8_map_id` is exactly `r8-map-id-` and
+64 hex digits. The JSON view retains the original frames without the
+nonce, plus the translated stack and cause in `_r8`. The stack tab,
+copy text, title and MCP use the translation saved at ingestion.
+
+[Map uploads](ANDROID.md#read-minified-stacks) use a separate bearer
+credential. The endpoint stays disabled without a valid distinct
+`ICEBASE_MAP_TOKEN_SHA256`. The CLI sends `application/octet-stream`
+to `POST /private/map` in 120 KiB chunks, with a shorter last chunk if
+needed. `X-Map-App` names the app and `X-Map-Offset` gives the decimal
+byte offset. Offset zero starts a new upload and discards any partial
+one. There is one staging slot. The limit is 128 MiB packed and
+512 MiB per SQLite index with 4 KiB pages. Budget disk for each release.
+An interrupted server can leave a private `.upload-*` file in the data
+directory. Remove stale files only with the server stopped.
+
+HTTP 202 asks for the next chunk, 201 confirms installation, 409 means
+a conflicting file or offset. The server rejects requests with Origin,
+checks header boundaries, record counts, symbols, ranges, inline depth
+and digest, and exposes no map download. Use HTTPS. The CLI also accepts
+HTTP at 127.0.0.1 with an explicit port for local testing.
+
 ### Server extension
 
 Use the JVM envelope with token releases, numeric OS and runtime versions

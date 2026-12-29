@@ -1,0 +1,23 @@
+// One release variant. Set ICEBASE_URL and ICEBASE_MAP_TOKEN only on CI.
+def mapping = layout.buildDirectory.file('outputs/mapping/release/mapping.txt')
+def packed = layout.buildDirectory.file('icebase/release.ibmap')
+def code = android.defaultConfig.versionCode.toString()
+def upload = tasks.register('uploadIcebaseMap') {
+    onlyIf { System.getenv('ICEBASE_MAP_TOKEN') && System.getenv('ICEBASE_URL') }
+    doLast {
+        try {
+            def file = packed.get().asFile
+            file.parentFile.mkdirs()
+            def run = { List<String> args ->
+                def process = new ProcessBuilder(args).inheritIO().start()
+                if (process.waitFor() != 0) throw new IOException("icebase map ${args[2]} failed")
+            }
+            run(['icebase','map','pack','--app','android','--build',code,
+                 '--input',mapping.get().asFile.absolutePath,'--output',file.absolutePath])
+            run(['icebase','map','upload',file.absolutePath])
+        } catch (Exception failure) {
+            logger.warn("Icebase map unavailable. Keep mapping.txt and retry later. ${failure.message}")
+        }
+    }
+}
+tasks.matching { it.name == 'assembleRelease' }.configureEach { finalizedBy(upload) }

@@ -168,7 +168,7 @@ application turns on only those it needs:
 | `swing` | The event dispatch thread |
 | `android` | The main thread, crashes, and why the system ended the last run |
 
-They are found by what is on the class path, so there is still one line in the build. The three are
+The Android adapter is installed explicitly. The three are
 drawn from what FrostWire's desktop application already does in production:
 
 | In FrostWire | Becomes |
@@ -186,14 +186,12 @@ both for as long as they are in use.
 
 ### Android
 
-The [Android jar](ANDROID.md) uses the current Java report format. Exit
-counts appear under synthetic exception names. Native frames stay local.
-A server with a declared text field can retain an R8 map ID but cannot
-translate stacks yet. The following two changes are proposals.
+The [Android adapter](ANDROID.md) reports exits and can supply a full
+R8 map ID. Older clients can still send empty-stack crashes.
 
 #### Android exit ingestion
 
-Add an Android-only `report_type = process_exit` to the Java envelope.
+Android apps can send `report_type = process_exit` in the Java envelope.
 Require `reason` in `native,low_memory,excessive_resource,initialization,foreground_service`
 and `importance` in `foreground,foreground_service,visible,perceptible,service,cached,gone,unknown`.
 Count one exit per accepted report. Keep ANRs in strictmode. A foreground
@@ -218,38 +216,53 @@ Escape labels on display. Retain the importance distribution per issue.
 
 #### R8 translation before grouping
 
-A proposed local command
-`icebase map pack --app android --build 42 --input mapping.txt --output release.ibmap`
-streams even a 68 MB mapping in one pass. Read the R8 version and full
-`pg_map_id` from its header. Check the mapping hash, cap lines at 64 KiB
-and reject unsupported metadata. Intern symbol strings and emit sorted
-runs bounded to 8 MiB of memory. Merge them into a versioned, little-endian
-file with a string dictionary, class and method index, delta-coded position
-intervals and ordered inline chains. Discard field mappings, paths, source
-filenames and unrelated comments. Preserve the enclosing class of moved
-methods, synthesized markers and ambiguous alternatives. Include app, build,
-full ID, table sizes and content digest. Measure the result on real builds
-before setting a compression target.
+[Pack and upload](ANDROID.md#read-minified-stacks) run on macOS and
+Linux. The packer reads mapping.txt once, keeps one pending record and
+checks the SHA-256 of the bytes following the R8 hash line against both
+the hash and the full map ID. It accepts R8 mapping format 2.2 with
+64 KiB lines, ASCII class names up to 200 bytes and methods up to 160.
+It drops fields, paths, source files and comments. It retains moved
+owners, synthesized markers, ranges and inline order. It accepts residual
+signature and rewriteFrame annotations but does not infer signatures or
+apply exception-specific rewrites. Unknown metadata stops packing.
 
-A separate `icebase map upload release.ibmap` would use a private HTTPS
-admin endpoint with a scoped write credential from the environment. Never
-put that credential in the app. Stream at most 128 MiB into a private
-temporary file. Validate the digest, version, offsets, non-overlapping
-tables, string lengths, sorted keys, inline depths and all references
-with checked arithmetic. Atomically install by app, build and full map ID.
-Reject conflicting replacements. Keep maps outside the dashboard and
-public web root.
+The transport format is simpler than a sorted dictionary with delta
+encoding. IBMAP1 starts with a 256-byte header. A SHA-256 covers the
+remaining bytes, including the magic, little-endian count, offsets and
+size, app, build, map ID and compiler version. Class and method records
+follow in source order. A class supplies the default owner. The packer
+rereads its output to finish the digest. There are no external sort runs
+or references between tables.
 
-Promote the optional `r8_map_id` extra to a built-in Android field with
-the exact prefix and 64 hex digits. Resolve it only against that app and
-build. Before fingerprinting or making a title, look up each obfuscated
-class, method and reported position in both stack and cause. Use the
-interval offset for linear ranges, constant positions for single-line
-mappings and expand inline entries innermost first. Bound to 16 entries
-per input and 64 output frames per stack. Keep the raw report for audit.
-If a map is absent or a match is ambiguous retain the original frame,
-mark it unresolved and isolate that issue by map ID. Reprocessing old
-issues should be an explicit administrative operation.
+The server checks each [upload chunk](INGESTION.md#android-reports-and-maps)
+and builds its own SQLite index in a private temporary file, using the
+existing SQLite library. It never opens a supplied database. A hard link
+installs the completed file under a digest of app, build and full ID
+without overwriting a previous upload. The same digest of file contents
+can be uploaded again. The index trades disk space for bounded packing
+memory and incremental work in the single server thread.
+
+Icebase translates stack and cause before grouping. It adds the position
+offset to a linear range, keeps constant lines and expands inline chains
+innermost first. It checks at most 4,096 candidates per class and method,
+16 entries per chain and 64 output frames per stack. Missing, ambiguous
+or over-budget matches retain the original frame with `unresolved` set.
+An unresolved report includes the map ID in its issue key. The original
+fields and a server-generated `_r8` snapshot share one report row. This
+keeps older titles and fingerprints stable across uploads.
+
+#### Measurements
+
+On Apple Silicon with a release build, `python3 tests/maps.py --large`
+generated 71,303,487 bytes (68 MiB). One run of the packer took 1.38 s
+and 2,932,736 bytes peak RSS. It produced 44,212,063 bytes. Upload over
+loopback including indexing took 5.10 s with 5,144,576 bytes peak RSS
+for the upload command. These are macOS `/usr/bin/time -l` measurements,
+excluding fixture generation and server memory. The index used
+91,648,000 bytes. The test reads the last generated class back.
+The minified sample with R8 9.5.29 packed 158,665 bytes into 73,363.
+The APK's `a.a:2` and its caller `e.b:8` became `ActivityState.active:9`,
+`ActivityState.activity:12` and `AndroidRuntime.change:90`.
 
 ### Counting
 

@@ -1,0 +1,207 @@
+"""R8 ingestion. Pass --sample after building the APK or --large to time 68 MiB."""
+from argparse import Namespace
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import struct
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).parent / "parity"))
+from client import contains, equal
+from reports import CRASH
+from run import credentials, server
+
+
+def sha(data):
+    return hashlib.sha256(data).digest()
+
+
+def frame(cls, method, line):
+    return {"class": cls, "method": method, "line": line}
+
+
+def pack(src, dest, ok=True, timed=False):
+    cmd = ["./icebase","map","pack","--app","android","--build","42","--input",src,"--output",dest]
+    if timed:
+        cmd = ["/usr/bin/time", "-l" if sys.platform=="darwin" else "-v", *cmd]
+    proc = subprocess.run(cmd, stderr=None if ok else subprocess.PIPE)
+    equal(proc.returncode, int(not ok))
+
+
+def mapping(src, body):
+    digest = sha(body).hex()
+    header = ('# compiler: R8\n# compiler_version: 9.5.29\n'
+              '# {"id":"com.android.tools.r8.mapping","version":"2.2"}\n'
+              f'# pg_map_id: {digest}\n# pg_map_hash: SHA-256 {digest}\n')
+    src.write_bytes(header.encode()+body)
+    return "r8-map-id-"+digest
+
+
+def post(c, ident, stack, cause=None, **changes):
+    r = dict(CRASH, platform="android", app_build="42", r8_map_id=ident, stack_frames=stack)
+    if cause is not None:
+        r.update(cause_frames=cause, cause_class="demo.Root")
+    r.update(changes)
+    c.post(r,202)
+    fp, payload = c.sql("SELECT issue_fingerprint,payload_json FROM reports ORDER BY id DESC LIMIT 1")[0]
+    data = json.loads(payload)
+    derived = data.pop("_r8")
+    del r["report_nonce"]
+    equal(data,r)
+    return fp, derived
+
+
+def check(c, src, dest, env):
+    body = b"""demo.Window -> a:
+    int privateField -> p
+    4:8:void demo.Paint.draw():20:24 -> b
+    4:8:void refresh():50 -> b
+    9:20:void run():77:77 -> b
+    2:4:void left():30:30 -> c
+    4:6:void right():40:40 -> c
+    void first(int) -> d
+    void second() -> d
+    21:21:void helper():55:55 -> e
+    # {"id":"com.android.tools.r8.synthesized"}
+"""
+    ident = mapping(src,body)
+    pack(src,dest)
+    raw = dest.read_bytes()
+    assert b"privateField" not in raw
+    src.write_bytes(src.read_bytes()+b"\n")
+    pack(src,dest,False)
+    for line in [b"# "+b"x"*65536,b'# {"id":"unknown"}', b'    5:3:void bad():2 -> x']:
+        mapping(src, body+line+b"\n")
+        pack(src,dest,False)
+    headers = {"X-Map-App":"android","X-Map-Offset":"0","Authorization":"Bearer "+env["ICEBASE_MAP_TOKEN"]}
+
+    def send(data, status=400, **extra):
+        c.request("/private/map",data,status,media="application/octet-stream",headers=headers | extra)
+
+    send(raw,403,**c.auth)
+    send(raw,403,Origin="null")
+    send(raw,400,**{"X-Map-App":"second"})
+    send(raw,409,**{"X-Map-Offset":"128"})
+    for bad in [raw[:-1], raw[:8], raw+b"x", bytes(32)+raw[32:]]:
+        send(bad)
+
+    def changed(start, value):
+        bad = bytearray(raw)
+        bad[start:start+len(value)] = value
+        bad[:32] = sha(bad[32:])
+        return bytes(bad)
+
+    for offset, value in [(40,2**32-1),(44,255),(48,56),(48,2**32-1),(52,2**32-1)]:
+        send(changed(offset,struct.pack("<I",value)))
+    send(changed(32,b"IBMAP9"))
+    send(changed(220,b"x"))
+    send(changed(40,struct.pack("<I",2)))
+    send(changed(raw.index(b"draw"),b"/bad"))
+    send(changed(raw.index(b" R ")+1,b"I"))
+    stack = [frame("a","b",6)]
+    before, missing = post(c,ident,stack)
+    equal(missing["stack_frames"],[stack[0] | {"unresolved":True}])
+    assert post(c,"r8-map-id-"+"0"*64,stack)[0]!=before
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    send(raw,201)
+    send(changed(raw.index(b"draw"),b"edit"),409)
+    contains(c.tool("get_issue", fingerprint=before),"a.b","[unresolved]")
+    fp, result = post(c,ident,stack,[frame("a","b",10)])
+    expected = [frame("demo.Paint","draw",22),frame("demo.Window","refresh",50)]
+    equal(result,dict(stack_frames=expected,cause_frames=[frame("demo.Window","run",77)]))
+    equal(fp,sha(b"crash|android|demo.Failure|demo.Paint::draw|demo.Window::refresh").hex())
+    contains(c.tool("get_issue",fingerprint=fp),"Failure in Paint.draw","Window.run(Window.java:77)")
+    c.login()
+    contains(c.page("?product=android&issue="+fp),"Paint.java:22","Window.java:77")
+    for changes in [dict(platform="second"),dict(app_build="43")]:
+        assert post(c,ident,stack,**changes)[1]["unresolved"]
+    for f in [frame("a","c",4),frame("a","d",-1),frame("a","b",21)]:
+        equal(post(c,ident,[f])[1]["stack_frames"],[f | {"unresolved":True}])
+    helper, mapped = post(c,ident,[frame("a","e",21)])
+    assert mapped["stack_frames"][0]["synthesized"]
+    contains(c.tool("get_issue",fingerprint=helper),"[synthesized]")
+    equal(len(post(c,ident,stack*64)[1]["stack_frames"]),64)
+    # Several chunks, including a split record.
+    ident=mapping(src,body+b"".join(f"demo.Other{i} -> a{i}:\n    void run() -> a\n".encode() for i in range(4500)))
+    pack(src,dest)
+    assert dest.stat().st_size>120*1024
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    equal(post(c,ident,[frame("a4499","a",1)])[1]["stack_frames"],[frame("demo.Other4499","run",1)])
+
+
+def sample(c, dest, env):
+    outputs = Path("client/android/sample/build/outputs")
+    src = outputs/"mapping/release/mapping.txt"
+    pack(src,dest)
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    sdk = Path(os.getenv("ANDROID_HOME",Path.home()/"Library/Android/sdk"))
+    apk, = (outputs/"apk/release").glob("*.apk")
+    dex = subprocess.check_output([sdk/"build-tools/36.0.0/dexdump","-d",apk],text=True)
+    ident = re.search(r"r8-map-id-[0-9a-f]{64}",dex)[0]
+    # Take an actual obfuscated method and DEX position from the APK.
+    text = src.read_text()
+    cls, block = re.search(r"\.ActivityState -> (\w+):\n((?:[ #].*\n)+)",text).groups()
+    lo, line, method = re.search(r"(\d+):\d+:boolean active\(\):(\d+):\d+ -> (\w+)",block).groups()
+    instructions = dex.split("] "+cls+"."+method+":()Z")[1].split("locals")[0]
+    assert re.search(r"line="+lo+r"\b",instructions)
+    # Find the call instruction inside the optimized activity callback.
+    # R8 inlined ActivityState.activity into AndroidRuntime.change.
+    call = f"L{cls};.{method}:()Z"
+    for code in dex.split("insns size"):
+        if call not in code or ":(I)V" not in code.splitlines()[1]:
+            continue
+        caller, name = re.search(r"\] (\w+)\.(\w+):\(I\)V",code).groups()
+        pc = re.search(r"\|([a-f0-9]+): invoke-virtual .*"+re.escape(call),code)[1]
+        pos = re.search(r"0x"+pc+r" line=(\d+)",code)[1]
+        stack = [frame(cls,method,int(lo)), frame(caller,name,int(pos))]
+        fp, result = post(c,ident,stack)
+        contains(c.tool("get_issue", fingerprint=fp),f"ActivityState.active(ActivityState.java:{line})",
+                 "ActivityState.activity(","AndroidRuntime.change(")
+        print("APK",stack,"=>",result)
+        return
+    raise AssertionError("missing call to ActivityState.active in minified APK")
+
+
+def large(src,dest):
+    body=bytearray()
+    i=0
+    while len(body)<68*1024**2:
+        body.extend(f"demo.components.Widget{i} -> c{i}:\n".encode())
+        for j in range(12):
+            body.extend(f"    {j+1}:{j+1}:void renderPart{j}(java.lang.String):45:45 -> a\n".encode())
+        i+=1
+    mapping(src,body)
+    pack(src,dest,timed=True)
+    print("Input and output bytes",src.stat().st_size,dest.stat().st_size,flush=True)
+    return "r8-map-id-"+sha(body).hex(),i-1
+
+
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    src,dest=root/"mapping.txt",root/"release.ibmap"
+    key=secrets.token_hex(32)
+    config=root/"apps.toml"
+    config.write_text(''.join(f'[[app]]\nid = "{app}"\nkind = "android"\npackages = "demo."\n' for app in ["android","second"]))
+    target=Namespace(target="command",command=["env","ICEBASE_MAP_TOKEN_SHA256="+sha(key.encode()).hex(),
+                                               "./icebase","--config",config])
+    with server(target,credentials(),"maps") as client:
+        env=dict(os.environ,ICEBASE_MAP_TOKEN=key,ICEBASE_URL=f"http://127.0.0.1:{client.port}")
+        if "--large" in sys.argv:
+            ident,last=large(src,dest)
+            subprocess.run(["/usr/bin/time","-l" if sys.platform=="darwin" else "-v",
+                            "./icebase","map","upload",dest],env=env,check=True)
+            result=post(client,ident,[frame(f"c{last}","a",12)])[1]
+            equal(result["stack_frames"],[frame(f"demo.components.Widget{last}","renderPart11",45)])
+            print("Index bytes",next(client.data.glob("map-*.sqlite3")).stat().st_size)
+        else:
+            check(client,src,dest,env)
+        if "--sample" in sys.argv:
+            sample(client,dest,env)
+        client.forbidden.add(key)
+        client.privacy()
+print("PASS R8 maps")

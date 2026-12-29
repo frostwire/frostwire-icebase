@@ -124,6 +124,8 @@ def install():
     assert len(base64.b64decode(heartbeat)) == 32 and heartbeat not in out
     permissions(keys)
     assert "proxy_pass_request_headers off" in site.read_text()
+    for header in ("X-Map-App","X-Map-Offset"):
+        assert "proxy_set_header "+header in site.read_text()
     assert log.read_text().index("nginx -t") < log.read_text().index("reload nginx")
     assert "certbot --nginx -d icebase.example.com" in err
     before = files()

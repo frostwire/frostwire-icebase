@@ -52,7 +52,10 @@ fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
 }
 
 fn save(r: std.json.Value, now: i64, probe: bool) -> bool needs { Settings, Native, std.sys.Env } {
-    let fp = hash_hex(fingerprint_input(r), b"")
+    let stored=translated(r)
+    let key=if has(stored,"_r8") { fingerprint_input(readable(stored)) } else { fingerprint_input(r) }
+    if has(field(stored,"_r8"),"unresolved") { key.push("|map=${std.text.ascii_lower_str(string(r,"r8_map_id"))}") }
+    let fp = hash_hex(key, b"")
     if fp == "" || !database(REPORTS) || !exec(c"BEGIN IMMEDIATE") { return false }
     let id = string(r,"platform")
     let status = if tagged(string(r,"violation_class"),Settings.get(id,"ignore_tags","")) { "ignored" } else { "open" }
@@ -69,9 +72,9 @@ fn save(r: std.json.Value, now: i64, probe: bool) -> bool needs { Settings, Nati
     let inserted = changed == 1 && run(c"INSERT INTO reports(issue_fingerprint,received_at,report_type,
         platform,app_version,app_build,os_family,payload_json)
         VALUES(?1,?2,?3,?4,?5,?6,icebase_os(?7),?8)",
-        [fp, at, string(r, "report_type"), string(r, "platform"), string(r, "app_version"), build, string(r, "os_name"), payload(r)]) == 1
+        [fp, at, string(r, "report_type"), string(r, "platform"), string(r, "app_version"), build, string(r, "os_name"), payload(stored)]) == 1
     if !probe { return finish(inserted) }
-    let found = inserted && run(c"SELECT count(*) FROM reports WHERE id=last_insert_rowid() AND payload_json=?1",[payload(r)])==1
+    let found = inserted && run(c"SELECT count(*) FROM reports WHERE id=last_insert_rowid() AND payload_json=?1",[payload(stored)])==1
     if !exec(c"ROLLBACK") { Native.discard(); return false }
     found
 }

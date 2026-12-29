@@ -93,6 +93,19 @@ class ApplicationTest extends LiveServer {
         assertFalse(reports().contains("private"));
     }
 
+    @Test void exitFallsBackAfterBadRequest() throws Exception {
+        // A desktop server understands the old crash but rejects process_exit.
+        serve("desktop");
+        Reporter reporter=new Reporter(new Config(options().tag("dev")));
+        StringBuilder frames=new StringBuilder("[{\"library\":\"demo.so\",\"function\":\"draw\",\"build_id\":\"\",\"rel_pc\":\"12c\"}]");
+        reporter.historical(new String[]{"old","41"},"native","foreground",null,frames);
+        reporter.step(false);
+        assertEquals("1|41|crash|dev:system-exit:foreground:native|[]",query("icebase",
+            "SELECT count(*),app_build,report_type,json_extract(payload_json,'$.exception_class'),"+
+            "json_extract(payload_json,'$.stack_frames') FROM reports"));
+        assertFalse(reports().contains("demo.so"));
+    }
+
     @Test void priorAndroidRelease() throws Exception {
         serve("android");
         String id="r8-map-id-"+"a".repeat(64);

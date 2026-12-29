@@ -78,12 +78,67 @@ delivered cannot be recalled. Include any additional fields in your notice.
   Earlier exits never increment the new session's crash or stall totals.
   On HTTP 400 the adapter retries once as an empty-stack crash named
   `system-exit:IMPORTANCE:REASON`. Network failures keep the original queued.
-* For R8 builds add `field.r8_map_id = "text:74 R8 map"` under the Android
-  app on the server **before** calling `.mapIds(true)`. The adapter then
-  emits at most one exact `r8-map-id-` plus 64 hex digits found in a frame.
-  Without the declaration leave this off. Keep mapping.txt private for
-  the build. [Translation](DESIGN.md#r8-translation-before-grouping) is
-  a proposed server feature.
+* With `.mapIds(true)` the adapter sends at most one `r8_map_id` from the
+  stack or cause. It must be `r8-map-id-` followed by 64 hex digits. On
+  HTTP 400 the adapter retries without this field.
+
+## Read minified stacks
+
+Use the adapter and server built from this checkout for these features.
+The dependency example above names the last published release. Add
+`.mapIds(true)` before `.install()` and use an Android app id on the server.
+No extra field declaration is needed. An existing `field.r8_map_id` text
+declaration can stay. Keep each release's mapping.txt private.
+
+### Once per server
+
+Use Linux or macOS. Generate a separate random write token in your build
+secret store. For example, in a private build shell with tracing off:
+
+```sh
+export ICEBASE_MAP_TOKEN="$(openssl rand -hex 32)"
+printf %s "$ICEBASE_MAP_TOKEN" | openssl dgst -sha256
+```
+
+Save the token in CI. Put only the 64 lowercase hex digits printed by the
+second command in `ICEBASE_MAP_TOKEN_SHA256` in the server environment
+(the service's icebase.env for setup installs). Restart the server.
+Keep the token out of app code, Gradle files, command arguments and logs.
+It can add a map for any registered Android app. It cannot read reports or
+replace a different map. Reusing the MCP token disables uploads.
+
+Use a private HTTPS route for `POST /private/map` and restrict access to
+the build network. With an older Icebase nginx site, add these lines beside
+the existing Authorization header and reload nginx after checking the file.
+
+```nginx
+proxy_set_header X-Map-App $http_x_map_app;
+proxy_set_header X-Map-Offset $http_x_map_offset;
+```
+
+### Each release
+
+Use the same app id and build the phone sends. Set `ICEBASE_URL` to the
+HTTPS origin without a trailing slash and supply `ICEBASE_MAP_TOKEN` from
+CI. Run the commands before distributing the app.
+
+```sh
+icebase map pack --app android --build 42 --input mapping.txt --output release.ibmap
+icebase map upload release.ibmap
+```
+
+For a single release variant, copy [icebase-map.gradle](../client/android/sample/icebase-map.gradle)
+beside the app's Groovy build.gradle. Adjust the app id and add
+`apply from: 'icebase-map.gradle'` after the Android block. Put icebase
+and curl on PATH. The task uses versionCode, skips upload if either
+variable is missing and warns on failure after `assembleRelease`. For
+flavors, match the mapping path and version code to each variant.
+Serialize uploads. If interrupted, repeat the upload from the start.
+
+The dashboard and MCP show translated stacks. An unresolved frame keeps
+its original location. Uploading later only helps future reports. Retain
+the packed files separately from `icebase backup` for restoring a server.
+See [format and limits](DESIGN.md#r8-translation-before-grouping).
 
 ## Sessions and network
 
@@ -106,9 +161,11 @@ optional minified APK and Robolectric tests use JDK 21 or later, set
 `ANDROID_HOME`, and run from `client` with the SDK installed.
 
 ```sh
-./gradlew jar
+./gradlew --offline jar
 cd android/sample
-../../gradlew assembleRelease testDebugUnitTest
+../../gradlew --offline -Pandroid.builder.sdkDownload=false assembleRelease testDebugUnitTest
+cd ../../..
+python3 tests/maps.py --sample
 ```
 
 The sample uses AGP 9.5.3, R8 full mode and an invalid destination.

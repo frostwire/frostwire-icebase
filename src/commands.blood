@@ -13,6 +13,8 @@ const HELP: str = r#"Usage: icebase COMMAND
   token                         Generate a replacement MCP token
   compare OLD_FOLDER NEW_FOLDER [--since UTC_TIME] [--until UTC_TIME] [--json]
   copy-status OLD_FOLDER NEW_FOLDER [--dry-run]
+  map pack --app ID --build BUILD --input FILE --output FILE
+  map upload FILE               Send a packed R8 map to ICEBASE_URL
   backup FILE                   Save both databases to a new private tar file
   mcp-config                    Print agent configuration using an environment variable
   uninstall [--purge]           Remove managed files. Purge also deletes databases.
@@ -99,6 +101,7 @@ fn manage(args: Vec<str>, command: str) -> u8 needs { Native, std.sys.Stdio, std
         std.sys.Stdio.write_out(std.bytes.of_str("$HELP\n$SUPPORT\n"))?
         return 0
     }
+    if command=="map" { return map_command(args)? }
     let system=Native.system()
     if system==2 && one(command,"compare copy-status backup") { return fail_start("$command needs Linux or macOS")? }
     if one(command,"compare copy-status") { return shadow_command(args,command=="copy-status") }

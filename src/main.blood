@@ -14,6 +14,7 @@ fn handle_request(req: http.Request, now: i64) -> http.Response needs { Settings
     let path = std.text.from_utf8_slice(req.path()) ?? ""
     let header = req.header("Content-Type") ?? ""
     let media = std.text.ascii_lower_str(split_first(header, ";").before.trim())
+    if path=="/private/map" { return map_upload(req,media) }
     let json = media == "application/json"
     if path == "/mcp" || path == "/mcp.php" { return mcp(req, now, json) }
     // A person who opens the bare address in a browser wants the dashboard.
@@ -64,6 +65,7 @@ layer App.Icebase: http.App needs { Settings, Native, std.sys.Random, std.sys.En
         b.add(.Post, "/mcp.php", 9)?
         b.add(.Get, "/admin.php", 10)?
         b.add(.Post, "/admin.php", 11)?
+        b.add(.Post, "/private/map", 12)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {

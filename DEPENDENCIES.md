@@ -11,6 +11,9 @@ Use Blood **0.0.25**. The Makefile verifies the compiler version and uses
 | [Openwall crypt_blowfish](https://www.openwall.com/crypt/crypt_blowfish-1.3.tar.gz) in `c/crypt_blowfish/` | 1.3 | [Public domain with permissive fallback](c/crypt_blowfish/NOTICE) |
 | SQLite amalgamation in `c/sqlite/` | 3.55.0 | Public domain |
 
+On Linux and macOS, `icebase map upload` uses the system curl already
+used by the installer (curl 7.55 or later for headers from stdin).
+
 The Android jar compiles against SDK platform 36 (Android SDK license).
 It depends only on the Java core. Tests use JUnit Jupiter 5.14.4 (EPL 2.0).
 The optional sample uses Android Gradle Plugin 9.5.3 (Apache 2.0),
