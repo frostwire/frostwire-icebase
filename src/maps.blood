@@ -7,6 +7,7 @@ fn map_command(args: Vec<str>) -> u8 needs { Native, std.sys.Stdio } fails { std
         let sent=provide { std.mem.Arena } {
             Native.upload(std.ffi.CStr.from_str(args.get(2) ?? "") ?? c"")
         }
+        if sent==503 { return fail_start("map upload failed (503). Check server storage and free disk space")? }
         if sent!=1 { return fail_start("map upload failed. Check ICEBASE_URL, ICEBASE_MAP_TOKEN and the map")? }
         return 0
     }
@@ -77,7 +78,7 @@ fn with_field(v: std.json.Value,key: str,value: std.json.Value) -> std.json.Valu
 fn readable(r: std.json.Value) -> std.json.Value {
     let mapped=field(r,"_r8")
     let out=r.clone()
-    for key in ["stack_frames","cause_frames"] {
+    for key in ["stack_frames","cause_frames","exception_class","cause_class","missing_class"] {
         if has(mapped,key) { out=with_field(out,key,field(mapped,key)) }
     }
     out
@@ -100,6 +101,8 @@ priv fn mapped_stack(stack: std.json.Value,found: bool,mut unresolved: bool) -> 
             for frame in elements(chain).view_of() {
                 if items.len()<64 { items.push(frame.clone()) }
             }
+        } else if n<0 {
+            items.push(f.clone())
         } else {
             unresolved=true
             items.push(with_field(f,"unresolved",parse_body(b"true",1)))
@@ -117,10 +120,28 @@ fn translated(r: std.json.Value) -> std.json.Value needs { Native, Settings, std
             std.ffi.CStr.from_str(string(r,"app_build")) ?? c"",std.ffi.CStr.from_str(std.text.ascii_lower_str(id)) ?? c"")
     }
     defer Native.map_close()
-    let unresolved=false
+    let unresolved=found!=1
     let mapped=std.json.Value.parse_bytes(b"{}") ?? return r.clone()
     for key in ["stack_frames","cause_frames"] {
         if has(r,key) { mapped=with_field(mapped,key,mapped_stack(field(r,key),found==1,mut unresolved)) }
+    }
+    if found==1 {
+        let data=Vec.filled<u8>(200,0)
+        for key in ["exception_class","cause_class","missing_class"] {
+            if !has(r,key) { continue }
+            let raw=string(r,key)
+            let rest=tags(raw).rest
+            let cls=rest.replace("/",".")
+            let n=provide { std.mem.Arena } {
+                Native.original(std.ffi.CStr.from_str(cls) ?? c"",mut data.items.slice_mut(0,200))
+            }
+            if n>0 {
+                let name=std.text.from_utf8_slice(data.items.slice(0,n.to_u64())) ?? ""
+                let value=raw[0..raw.len()-rest.len()].clone()
+                value.push(name)
+                mapped=with_field(mapped,key,.Str { value:move value })
+            } else if n==0 { unresolved=true }
+        }
     }
     if unresolved { mapped=with_field(mapped,"unresolved",parse_body(b"true",1)) }
     with_field(r,"_r8",mapped)

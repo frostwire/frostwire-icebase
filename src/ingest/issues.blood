@@ -54,7 +54,11 @@ fn fingerprint_input(r: std.json.Value) -> str needs { Settings } {
 fn save(r: std.json.Value, now: i64, probe: bool) -> bool needs { Settings, Native, std.sys.Env } {
     let stored=translated(r)
     let key=if has(stored,"_r8") { fingerprint_input(readable(stored)) } else { fingerprint_input(r) }
-    if has(field(stored,"_r8"),"unresolved") { key.push("|map=${std.text.ascii_lower_str(string(r,"r8_map_id"))}") }
+    let mapped=field(stored,"_r8")
+    for name in ["cause_class","missing_class"] {
+        if has(mapped,name) { key.push("|$name=${string(mapped,name)}") }
+    }
+    if has(mapped,"unresolved") { key.push("|map=${std.text.ascii_lower_str(string(r,"r8_map_id"))}") }
     let fp = hash_hex(key, b"")
     if fp == "" || !database(REPORTS) || !exec(c"BEGIN IMMEDIATE") { return false }
     let id = string(r,"platform")

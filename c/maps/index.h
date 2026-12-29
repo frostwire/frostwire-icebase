@@ -2,7 +2,7 @@
 // A single bounded staging slot, replaced on the next upload or error.
 struct incoming_map {
     sqlite3 *sql;
-    sqlite3_stmt *insert;
+    sqlite3_stmt *insert,*classes;
     SHA256_CTX sha;
     unsigned char h[MAP_HEAD];
     unsigned offset,count,depth;
@@ -27,6 +27,7 @@ static int map_path(char *path,const char *dir,const char *app,const char *build
 
 static void map_clear(struct incoming_map *m) {
     sqlite3_finalize(m->insert);
+    sqlite3_finalize(m->classes);
     sqlite3_close(m->sql);
     if (m->path[0]) unlink(m->path);
     memset(m,0,sizeof *m);
@@ -38,27 +39,30 @@ static int map_start(struct incoming_map *m,const char *dir,const char *app,cons
         map_get(h+44)!=56 || map_get(h+48)!=MAP_HEAD || map_get(h+52)<=MAP_HEAD ||
         map_get(h+52)>MAP_MAX || h[88] || h[121] || h[186] || h[219] ||
         strcmp(app,(const char *)h+56) || !map_word((const char *)h+187,32,MAP_WORD ".-") ||
-        !map_path(m->dest,dir,app,(const char *)h+89,(const char *)h+122)) return 0;
+        !map_path(m->dest,dir,app,(const char *)h+89,(const char *)h+122)) return 400;
     // Reject nonzero padding, including bytes hidden after an embedded NUL.
     const unsigned start[]={56,89,122,187,256};
     for (int i=0;i<4;i++) {
         size_t end=start[i]+strlen((const char *)h+start[i]);
-        for (size_t j=end;j<start[i+1];j++) if (h[j]) return 0;
+        for (size_t j=end;j<start[i+1];j++) if (h[j]) return 400;
     }
     char tmp[4096];
-    if (snprintf(tmp,sizeof tmp,"%s/.upload-XXXXXX",dir)>=4096) return 0;
+    if (snprintf(tmp,sizeof tmp,"%s/.upload-XXXXXX",dir)>=4096) return 400;
     int fd=mkstemp(tmp);
-    if (fd<0) return 0;
+    if (fd<0) return 503;
     close(fd);
     strcpy(m->path,tmp);
     memcpy(m->h,h,MAP_HEAD);
     sha256_init(&m->sha);
-    return !sqlite3_open_v2(tmp,&m->sql,SQLITE_OPEN_READWRITE|SQLITE_OPEN_NOFOLLOW,NULL) &&
+    int ready=!sqlite3_open_v2(tmp,&m->sql,SQLITE_OPEN_READWRITE|SQLITE_OPEN_NOFOLLOW,NULL) &&
         !sqlite3_exec(m->sql,"PRAGMA journal_mode=OFF; PRAGMA cache_size=-2048; PRAGMA max_page_count=131072; BEGIN;"
             "CREATE TABLE meta(digest TEXT);"
+            "CREATE TABLE classes(c TEXT PRIMARY KEY,owner TEXT) WITHOUT ROWID;"
             "CREATE TABLE frames(c TEXT,m TEXT,n INTEGER,lo INTEGER,hi INTEGER,a INTEGER,b INTEGER,"
             "mode TEXT,owner TEXT,name TEXT,synth INTEGER,PRIMARY KEY(c,m,n)) WITHOUT ROWID",NULL,NULL,NULL) &&
+        !sqlite3_prepare_v2(m->sql,"INSERT INTO classes VALUES(?,?)",-1,&m->classes,NULL) &&
         !sqlite3_prepare_v2(m->sql,"INSERT INTO frames VALUES(?,?,?,?,?,?,?,?,?,?,?)",-1,&m->insert,NULL);
+    return ready?0:503;
 }
 
 static int map_record(struct incoming_map *m) {
@@ -71,7 +75,10 @@ static int map_record(struct incoming_map *m) {
         strcpy(m->cls,v[1]);
         strcpy(m->owner,v[2]);
         m->depth=0;
-        return 1;
+        sqlite3_stmt *q=m->classes;
+        return !sqlite3_bind_text(q,1,m->cls,-1,SQLITE_TRANSIENT) &&
+            !sqlite3_bind_text(q,2,m->owner,-1,SQLITE_TRANSIENT) &&
+            sqlite3_step(q)==SQLITE_DONE && !sqlite3_reset(q);
     }
     int lo,hi,a,b,synth;
     if (n!=10 || strcmp(v[0],"M") || !*m->cls || !map_symbol(v[1],1) ||
@@ -123,7 +130,9 @@ int icebase_chunk(const char *dir,const char *app,int offset,const unsigned char
     int status=400;
     if (!n || n>MAP_CHUNK || offset<0) return 400;
     if (!offset) {
-        if (n<MAP_HEAD || !map_start(m,dir,app,data)) goto done;
+        if (n<MAP_HEAD) goto done;
+        int started=map_start(m,dir,app,data);
+        if (started) { status=started; goto done; }
     } else if (!m->sql || (unsigned)offset!=m->offset || strcmp((char *)m->h+56,app)) return 409;
     if (n!=MAP_CHUNK && n!=map_get(m->h+52)-m->offset) goto done;
     if (n>map_get(m->h+52)-m->offset) goto done;
@@ -132,7 +141,11 @@ int icebase_chunk(const char *dir,const char *app,int offset,const unsigned char
     for (size_t i=offset?0:MAP_HEAD;i<n;i++) {
         if (data[i]=='\n') {
             m->line[m->len]=0;
-            if (!map_record(m)) goto done;
+            if (!map_record(m)) {
+                int rc=sqlite3_errcode(m->sql);
+                if (rc!=SQLITE_OK && rc!=SQLITE_CONSTRAINT) status=503;
+                goto done;
+            }
             m->len=0;
         } else {
             if (data[i]<32 || data[i]>126 || m->len>=MAP_LINE-1) goto done;

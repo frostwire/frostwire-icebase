@@ -224,7 +224,9 @@ the hash and the full map ID. It accepts R8 mapping format 2.2 with
 It drops fields, paths, source files and comments. It retains moved
 owners, synthesized markers, ranges and inline order. It accepts residual
 signature and rewriteFrame annotations but does not infer signatures or
-apply exception-specific rewrites. Unknown metadata stops packing.
+apply exception-specific rewrites. Outline methods and call sites are
+marked synthesized. Icebase does not adjust the caller position using a
+neighboring frame. The packer counts and skips unknown metadata lines.
 
 The transport format is simpler than a sorted dictionary with delta
 encoding. IBMAP1 starts with a 256-byte header. A SHA-256 covers the
@@ -242,18 +244,35 @@ without overwriting a previous upload. The same digest of file contents
 can be uploaded again. The index trades disk space for bounded packing
 memory and incremental work in the single server thread.
 
-Icebase translates stack and cause before grouping. It adds the position
+The index keeps class names even for classes with no methods. Icebase
+translates the exception, cause and missing class as well as both stacks
+before grouping. It preserves tags and includes mapped causes and missing
+classes in the issue key. A class absent from an open map passes through
+unchanged, as system classes do. Icebase adds the position
 offset to a linear range, keeps constant lines and expands inline chains
 innermost first. It checks at most 4,096 candidates per class and method,
-16 entries per chain and 64 output frames per stack. Missing, ambiguous
-or over-budget matches retain the original frame with `unresolved` set.
+16 entries per chain and 64 output frames per stack. If the map is missing
+or a known class has no unique match within those limits, Icebase keeps
+the original frame and marks it `unresolved`.
 An unresolved report includes the map ID in its issue key. The original
 fields and a server-generated `_r8` snapshot share one report row. This
 keeps older titles and fingerprints stable across uploads.
 
 #### Measurements
 
-On Apple Silicon with a release build, `python3 tests/maps.py --large`
+On Apple Silicon, three loopback uploads of a 33,093,884-byte packed
+R8 map blocked the server thread in the final SQLite COMMIT for 32.1,
+25.1 and 21.2 ms, timed with a monotonic clock around the call. A GET
+on a second warm connection sent about 1 ms after the final chunk took
+33.3, 87.7 and 23.1 ms respectively, including scheduling and other
+upload work. The idle GET took 0.19 ms. Disk and load affect these times.
+
+For the same R8 9.5.29 map, we sampled 3,200 non-synthesized ranges
+with positive positions and valid report names, using the first position
+in each range. For 3,189 inputs, the classes, methods, lines and inline
+order matched SDK retrace 9.0.32. Icebase marked 11 unresolved.
+
+Before the class index was added, on Apple Silicon with a release build, `python3 tests/maps.py --large`
 generated 71,303,487 bytes (68 MiB). One run of the packer took 1.38 s
 and 2,932,736 bytes peak RSS. It produced 44,212,063 bytes. Upload over
 loopback including indexing took 5.10 s with 5,144,576 bytes peak RSS

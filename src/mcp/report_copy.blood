@@ -133,12 +133,13 @@ fn copy_text(issue: std.json.Value, report: std.json.Value, offset: i64) -> str 
     out.push("${string(report,"platform")} / ${string(report,"type")} / ${string(report,"received")}\n")
     if string(report,"type")=="process_exit" { out.push("Importance across exits: ${string(report,"distribution")}\n") }
     let details = parse_body(std.bytes.of_str(string(report,"payload")), 7)
-    for spec in environment(string(details,"platform")).lines() {
+    let display=readable(details)
+    for spec in environment(string(display,"platform")).lines() {
         let pair = split_first(spec, ":")
-        let v = field(details, pair.before)
+        let v = field(display, pair.before)
         if !v.is_null() { out.push("${pair.after}: ${environment_value(pair.before,v)}\n") }
     }
-    out.push("\nStack trace:\n${stack_trace(readable(details))}\n")
+    out.push("\nStack trace:\n${stack_trace(display)}\n")
     out
 }
 

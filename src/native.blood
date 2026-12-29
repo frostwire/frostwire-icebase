@@ -5,6 +5,7 @@ extern service Native {
     fn upload(source: std.ffi.CStr) -> i32 = "icebase_upload"
     fn chunk(dir: std.ffi.CStr, app: std.ffi.CStr, offset: i32, data: [u8]) -> i32 = "icebase_chunk"
     fn map_open(dir: std.ffi.CStr, app: std.ffi.CStr, build: std.ffi.CStr, id: std.ffi.CStr) -> i32 = "icebase_map_open"
+    fn original(cls: std.ffi.CStr, mut out: [u8]) -> i32 = "icebase_original"
     fn translate(cls: std.ffi.CStr, method: std.ffi.CStr, line: i64, mut out: [u8]) -> i32 = "icebase_translate"
     fn map_close() = "icebase_map_close"
     fn system() -> i32 = "icebase_system"

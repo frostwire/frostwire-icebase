@@ -25,12 +25,13 @@ def frame(cls, method, line):
     return {"class": cls, "method": method, "line": line}
 
 
-def pack(src, dest, ok=True, timed=False):
-    cmd = ["./icebase","map","pack","--app","android","--build","42","--input",src,"--output",dest]
+def pack(src, dest, ok=True, timed=False, build="42"):
+    cmd = ["./icebase","map","pack","--app","android","--build",build,"--input",src,"--output",dest]
     if timed:
         cmd = ["/usr/bin/time", "-l" if sys.platform=="darwin" else "-v", *cmd]
-    proc = subprocess.run(cmd, stderr=None if ok else subprocess.PIPE)
+    proc = subprocess.run(cmd, stderr=None if timed else subprocess.PIPE)
     equal(proc.returncode, int(not ok))
+    return proc.stderr
 
 
 def mapping(src, body):
@@ -56,7 +57,7 @@ def post(c, ident, stack, cause=None, **changes):
     return fp, derived
 
 
-def check(c, src, dest, env):
+def check(c, src, dest, env, target):
     body = b"""demo.Window -> a:
     int privateField -> p
     4:8:void demo.Paint.draw():20:24 -> b
@@ -75,14 +76,38 @@ def check(c, src, dest, env):
     assert b"privateField" not in raw
     src.write_bytes(src.read_bytes()+b"\n")
     pack(src,dest,False)
-    for line in [b"# "+b"x"*65536,b'# {"id":"unknown"}', b'    5:3:void bad():2 -> x']:
+    for line in [b"# "+b"x"*65536,b'    5:3:void bad():2 -> x']:
         mapping(src, body+line+b"\n")
         pack(src,dest,False)
+    future = mapping(src,body+b'''    22:22:void outline():1:1 -> f
+    # {"id":"com.android.tools.r8.outline"}
+    23:23:void caller():2:2 -> g
+    # {"id":"com.android.tools.r8.outlineCallsite","positions":{"1":25}}
+    # {"id":"unknown"}
+    # {"id":"another"}
+''')
+    contains(pack(src,dest),b"skipped 2")
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    outlined = post(c,future,[frame("a","f",22),frame("a","g",23)])[1]
+    equal(outlined["stack_frames"],[frame("demo.Window","outline",1)|{"synthesized":True},
+                                    frame("demo.Window","caller",2)|{"synthesized":True}])
+    mapping(src,body)
+    pack(src,dest)
     headers = {"X-Map-App":"android","X-Map-Offset":"0","Authorization":"Bearer "+env["ICEBASE_MAP_TOKEN"]}
 
     def send(data, status=400, **extra):
         c.request("/private/map",data,status,media="application/octet-stream",headers=headers | extra)
 
+    # Make creation of the staging file fail without filling the disk.
+    moved = c.data.with_name("away")
+    c.data.rename(moved)
+    try:
+        send(raw,503)
+        failed = subprocess.run(["./icebase","map","upload",dest],env=env,capture_output=True)
+        assert failed.returncode
+        contains(failed.stderr,b"503")
+    finally:
+        moved.rename(c.data)
     send(raw,403,**c.auth)
     send(raw,403,Origin="null")
     send(raw,400,**{"X-Map-App":"second"})
@@ -126,12 +151,67 @@ def check(c, src, dest, env):
     assert mapped["stack_frames"][0]["synthesized"]
     contains(c.tool("get_issue",fingerprint=helper),"[synthesized]")
     equal(len(post(c,ident,stack*64)[1]["stack_frames"]),64)
+    system = frame("android.os.Handler","dispatchMessage",32)
+    mixed = stack+[system]
+    other = mapping(src,body+b"demo.Other -> x:\n")
+    pack(src,dest,build="43")
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    first, resolved = post(c,ident,mixed)
+    second, _ = post(c,other,mixed,app_build="43")
+    equal(first,second)
+    equal(resolved,dict(stack_frames=expected+[system]))
+    assert post(c,ident,[frame("a","unknown",1)])[1]["unresolved"]
+
+    # Class-only entries have no methods to recover the name from.
+    named = mapping(src,body+b"demo.Broken -> b:\ndemo.Cause -> c:\ndemo.Absent -> x.y:\n")
+    pack(src,dest)
+    subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
+    issue, names = post(c,named,stack,[system],exception_class="dev:b",cause_class="c")
+    assert post(c,named,stack,[system],exception_class="dev:c",cause_class="c")[0]!=issue
+    equal(issue,sha(b"crash|android|dev:demo.Broken|demo.Paint::draw|demo.Window::refresh|cause_class=demo.Cause").hex())
+    equal(names["exception_class"],"dev:demo.Broken")
+    equal(names["cause_class"],"demo.Cause")
+    for view in [c.tool("get_issue",fingerprint=issue),c.page("?product=android&issue="+issue)]:
+        contains(view,"Broken in Paint.draw","dev:demo.Broken","Caused by: demo.Cause")
+    missing_id, names = post(c,named,stack,exception_class="java.lang.ClassNotFoundException",missing_class="x/y")
+    equal(names["missing_class"],"demo.Absent")
+    assert post(c,named,stack,exception_class="java.lang.ClassNotFoundException",missing_class="b")[0]!=missing_id
+    contains(c.tool("get_issue",fingerprint=missing_id),"Missing class: demo.Absent")
+    contains(c.page("?product=android&issue="+missing_id),"<dd>demo.Absent</dd>")
+
     # Several chunks, including a split record.
     ident=mapping(src,body+b"".join(f"demo.Other{i} -> a{i}:\n    void run() -> a\n".encode() for i in range(4500)))
     pack(src,dest)
     assert dest.stat().st_size>120*1024
     subprocess.run(["./icebase","map","upload",dest],env=env,check=True)
     equal(post(c,ident,[frame("a4499","a",1)])[1]["stack_frames"],[frame("demo.Other4499","run",1)])
+
+    # Force an actual write failure on the index without filling the host disk.
+    limit = """import os, resource, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (262144,262144))
+os.execvp(sys.argv[1],sys.argv[1:])
+"""
+    # Repeated long owners fill the SQLite page cache before the last chunk.
+    mapping(src,b"".join((f"demo.{'X'*170}{i} -> c{i}:\n" +
+                        "    void render() -> a\n"*100).encode() for i in range(300)))
+    pack(src,dest)
+    limited = Namespace(target="command",command=[sys.executable,"-c",limit,*target.command])
+    with server(limited,credentials(),"maps") as small:
+        data = dest.read_bytes()
+        for off in range(0,len(data),120*1024):
+            part = data[off:off+120*1024]
+            small.connection.request("POST","/private/map",part,headers | {
+                "Content-Type":"application/octet-stream","X-Map-Offset":str(off)})
+            reply = small.connection.getresponse()
+            reply.read()
+            if reply.status==503:
+                assert off+len(part)<len(data)
+                break
+            equal(reply.status,202)
+        else:
+            raise AssertionError("index exceeded the file limit")
+        assert not list(small.data.glob("map-*.sqlite3"))
 
 
 def sample(c, dest, env):
@@ -199,7 +279,7 @@ with tempfile.TemporaryDirectory() as folder:
             equal(result["stack_frames"],[frame(f"demo.components.Widget{last}","renderPart11",45)])
             print("Index bytes",next(client.data.glob("map-*.sqlite3")).stat().st_size)
         else:
-            check(client,src,dest,env)
+            check(client,src,dest,env,target)
         if "--sample" in sys.argv:
             sample(client,dest,env)
         client.forbidden.add(key)

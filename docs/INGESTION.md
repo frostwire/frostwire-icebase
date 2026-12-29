@@ -45,7 +45,7 @@ The 64 KiB report cap still applies.
 
 The optional Android string `r8_map_id` is exactly `r8-map-id-` and
 64 hex digits. The JSON view retains the original frames without the
-nonce, plus the translated stack and cause in `_r8`. The stack tab,
+nonce, plus the translated stacks and class names in `_r8`. The stack tab,
 copy text, title and MCP use the translation saved at ingestion.
 
 [Map uploads](ANDROID.md#read-minified-stacks) use a separate bearer
@@ -60,7 +60,7 @@ An interrupted server can leave a private `.upload-*` file in the data
 directory. Remove stale files only with the server stopped.
 
 HTTP 202 asks for the next chunk, 201 confirms installation, 409 means
-a conflicting file or offset. The server rejects requests with Origin,
+a conflicting file or offset. Storage failures return 503. The server rejects requests with Origin,
 checks header boundaries, record counts, symbols, ranges, inline depth
 and digest, and exposes no map download. Use HTTPS. The CLI also accepts
 HTTP at 127.0.0.1 with an explicit port for local testing.

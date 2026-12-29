@@ -26,15 +26,16 @@ fn report_html(report: std.json.Value, pos: i64, count: i64, url: str) -> str ne
     let out = "                                            <nav class=\"report-nav\" aria-label=\"Report history\">$prev<span>Report ${pos+1} of $count</span>$next</nav>
                                                 <article class=\"report\"><div class=\"report-meta\"><strong>$version ($build)</strong><span>$platform / $kind / ${html(received)}</span></div><dl class=\"report-environment\">"
     if kind=="process_exit" { out.push("<div><dt>Importance across exits</dt><dd>${html(string(report,"distribution"))}</dd></div>") }
-    for spec in environment(string(details,"platform")).lines() {
+    let display=readable(details)
+    for spec in environment(string(display,"platform")).lines() {
         let pair = split_first(spec,":")
-        let v = field(details,pair.before)
+        let v = field(display,pair.before)
         if !v.is_null() {
             let value = html(environment_value(pair.before,v))
             out.push("<div><dt>${html(pair.after)}</dt><dd>$value</dd></div>")
         }
     }
-    out.push("</dl><div class=\"report-tabs\" role=\"tablist\" aria-label=\"Report representation\"><button type=\"button\" class=\"report-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"trace-$id\" data-report-panel=\"trace-$id\">Stack trace</button><button type=\"button\" class=\"report-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"json-$id\" data-report-panel=\"json-$id\">JSON</button></div><pre id=\"trace-$id\" class=\"report-panel\" role=\"tabpanel\">${html(stack_trace(readable(details)))}</pre><pre id=\"json-$id\" class=\"report-panel\" role=\"tabpanel\" hidden>${html(pretty)}</pre></article>
+    out.push("</dl><div class=\"report-tabs\" role=\"tablist\" aria-label=\"Report representation\"><button type=\"button\" class=\"report-tab active\" role=\"tab\" aria-selected=\"true\" aria-controls=\"trace-$id\" data-report-panel=\"trace-$id\">Stack trace</button><button type=\"button\" class=\"report-tab\" role=\"tab\" aria-selected=\"false\" aria-controls=\"json-$id\" data-report-panel=\"json-$id\">JSON</button></div><pre id=\"trace-$id\" class=\"report-panel\" role=\"tabpanel\">${html(stack_trace(display))}</pre><pre id=\"json-$id\" class=\"report-panel\" role=\"tabpanel\" hidden>${html(pretty)}</pre></article>
                     ")
     out
 }

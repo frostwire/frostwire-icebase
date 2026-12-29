@@ -24,7 +24,8 @@ static int map_post(const char *url,const char *token,const char *app,unsigned o
     while (waitpid(pid,&status,0)<0) if (errno!=EINTR) goto done;
     char code[4]={0};
     ok=WIFEXITED(status) && !WEXITSTATUS(status) && !fseek(result,0,SEEK_SET) &&
-        fread(code,1,3,result)==3 && !strcmp(code,last?"201":"202");
+        fread(code,1,3,result)==3;
+    if (ok) ok=!strcmp(code,"503")?503:!strcmp(code,last?"201":"202");
 done:
     if (body) fclose(body);
     if (headers[0]>=0) close(headers[0]);
@@ -58,7 +59,8 @@ int icebase_upload(const char *source) {
             memcpy(app,buf+56,33);
             if (!map_word(app,32,MAP_WORD "-")) goto done;
         }
-        if (!map_post(url,token,app,off,buf,n,off+n==(unsigned)size)) goto done;
+        int status=map_post(url,token,app,off,buf,n,off+n==(unsigned)size);
+        if (status!=1) { ok=status; goto done; }
         off+=(unsigned)n;
     }
     ok=1;

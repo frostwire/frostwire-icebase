@@ -40,6 +40,7 @@ static int map_num(const char *s,int *out) {
 struct packer {
     unsigned char h[MAP_HEAD];
     unsigned count;
+    size_t skipped;
     char owner[201], pending[MAP_LINE];
     int synthetic, header, compiler, format;
 };
@@ -73,9 +74,11 @@ static int map_comment(struct packer *p,const char *s) {
     } else if (*s=='{') {
         if (!strcmp(s,"{\"id\":\"com.android.tools.r8.mapping\",\"version\":\"2.2\"}")) p->format=1;
         else if (!strcmp(s,"{\"id\":\"com.android.tools.r8.synthesized\"}")) p->synthetic=1;
+        else if (!strcmp(s,"{\"id\":\"com.android.tools.r8.outline\"}") ||
+                 map_prefix(s,"{\"id\":\"com.android.tools.r8.outlineCallsite\",")) p->synthetic=1;
         else if (!map_prefix(s,"{\"id\":\"sourceFile\",") &&
                  !map_prefix(s,"{\"id\":\"com.android.tools.r8.residualsignature\",") &&
-                 !map_prefix(s,"{\"id\":\"com.android.tools.r8.rewriteFrame\",")) return 0;
+                 !map_prefix(s,"{\"id\":\"com.android.tools.r8.rewriteFrame\",")) p->skipped++;
     }
     return 1;
 }
@@ -161,6 +164,7 @@ static int map_pack(FILE *in,FILE *out,const char *app,const char *build) {
     size_t n;
     while ((n=fread(line,1,sizeof line,out))) sha256_update(&sha,(unsigned char *)line,n);
     sha256_final(&sha,p.h);
+    if (p.skipped) fprintf(stderr,"icebase: skipped %zu unknown metadata lines\n",p.skipped);
     return !ferror(out) && !fseek(out,0,SEEK_SET) && fwrite(p.h,1,MAP_HEAD,out)==MAP_HEAD;
 }
 

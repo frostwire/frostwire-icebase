@@ -188,6 +188,7 @@ int icebase_pack(const char *a,const char *b,const char *s,const char *d) { retu
 int icebase_upload(const char *s) { return 0; }
 int icebase_chunk(const char *d,const char *a,int o,const unsigned char *b,size_t n) { return 503; }
 int icebase_map_open(const char *d,const char *a,const char *b,const char *id) { return 0; }
+int icebase_original(const char *c,char *out,size_t n) { return 0; }
 int icebase_translate(const char *c,const char *m,int64_t l,char *out,size_t n) { return 0; }
 void icebase_map_close(void) {}
 #endif
