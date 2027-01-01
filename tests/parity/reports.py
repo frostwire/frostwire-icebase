@@ -120,6 +120,10 @@ def stacks(c):
                 send([{**FRAME, field: v}])
     c.report(dict(CRASH, cause_frames=[]), False)
     c.report(dict(CRASH, cause_class='X'), False)
+    c.report(dict(STRICT, cause_class='demo.Lock', cause_frames=[FRAME]))
+    c.report(dict(STRICT, cause_class='demo.Lock'), False)
+    c.report(dict(STRICT, cause_class='demo.Lock', cause_frames=[dict(FRAME, file=UNKNOWN)]), False)
+    c.report(dict(WATCH, cause_class='demo.Lock', cause_frames=[FRAME]), False)
     c.count()
 
 

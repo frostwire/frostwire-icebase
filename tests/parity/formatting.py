@@ -25,6 +25,8 @@ def copies(c):
 
     def copy(report):
         return c.tool('get_issue', fingerprint=c.report(report))
+    contains(copy(dict(STRICT, stack_frames=stack, cause_class='demo.Lock', cause_frames=[FRAME])),
+             f'{trace}\nWaiting for a lock: demo.Lock, held at\n\tat demo.Box.run(Box.java:4)')
     rich = dict(STRICT, **CPU, **GC, **COMMON, stack_frames=stack, os_name='Linux', os_arch='arm',
                 jre_version='21', java_vendor='Toy', jlibtorrent_version='5', telluride_build='7',
                 cpu_count='4', max_memory_mb='8')

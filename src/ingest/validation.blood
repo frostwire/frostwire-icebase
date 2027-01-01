@@ -65,8 +65,10 @@ fn java_field(r: std.json.Value, k: str, v: std.json.Value, kind: str) -> Option
         "heap_used_mb" | "thread_stack_mb" => between(v, 0, 1048576)
         "thread_groups" => groups(v, false)
         "missed_heartbeats" => kind == "watchdog" && between(v, 1, 100)
-        "exception_class" | "cause_class" => crash && printable(s, 200)
-        "cause_frames" => crash && frames(v, false)
+        "exception_class" => crash && printable(s, 200)
+        // The root cause of a crash, or the lock a freeze waited for and the stack of its holder.
+        "cause_class" => (crash || strict) && printable(s, 200)
+        "cause_frames" => (crash || strict) && frames(v, false)
         "missing_class" => crash && binary_name(s) && one(tags(string(r, "exception_class")).rest, "java.lang.NoClassDefFoundError java.lang.ClassNotFoundException")
         "oom_kind" => oom(r) && one(s, "heap gc_overhead metaspace compressed_class native_thread direct_buffer array_size other")
         "violation_class" => strict && printable(s, 200)

@@ -105,6 +105,9 @@ fn stack_trace(r: std.json.Value) -> str needs { Settings } {
             out.push(if edt_wording(id) { "\nEDT stack not captured by this client." } else { "\nStack not captured by this client." })
         }
         out.push(frame_lines(stack))
+        if has(r, "cause_class") {
+            out.push("\nWaiting for a lock: ${string(r,"cause_class")}, held at${frame_lines(field(r,"cause_frames"))}")
+        }
         return out
     }
     if kind != "crash" { return "Watchdog report\nMissed heartbeats: ${number(r,"missed_heartbeats")}" }
