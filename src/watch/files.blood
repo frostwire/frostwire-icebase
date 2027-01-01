@@ -5,8 +5,14 @@ fn watch_parent(path: str) -> str {
     if parent=="" { "." } else { parent }
 }
 
-// Walk from the trusted root or working directory. Never resolve links.
-fn protected_parent(path: str) -> bool needs { std.sys.Fs } {
+// Settings, key and state: nobody but the owner may swap a file on the way.
+fn protected_parent(path: str) -> bool needs { std.sys.Fs } { trusted_folders(path,18) }
+
+// Logs: their group may write too. Ubuntu's /var/log belongs to root and the group syslog.
+fn log_parent(path: str) -> bool needs { std.sys.Fs } { trusted_folders(path,2) }
+
+// Walk from the trusted root or working directory. Never resolve links. No folder may have a mode bit of writers.
+priv fn trusted_folders(path: str, writers: u16) -> bool needs { std.sys.Fs } {
     if path=="" || path.ends_with("/") || path.len()>4095 { return false }
     let dir = if path.starts_with("/") { "/" } else { "." }
     let parts = path.split("/")
@@ -15,14 +21,17 @@ fn protected_parent(path: str) -> bool needs { std.sys.Fs } {
         if part==".." { return false }
         if part=="" || part=="." { continue }
         let info = std.sys.Fs.stat(dir) ?? return false
-        if info.kind!=.Dir || (info.mode & 18)!=0 { return false }
+        if info.kind!=.Dir || (info.mode & writers)!=0 { return false }
         dir=std.path.join(dir,part)
     }
     true
 }
 
-fn regular_log(path: str, private: bool) -> Option<std.os.Fd> needs { std.sys.Fs } {
-    if !protected_parent(path) { return .None }
+fn regular_log(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } {
+    if log_parent(path) { regular_file(path,false) } else { .None }
+}
+
+fn regular_file(path: str, private: bool) -> Option<std.os.Fd> needs { std.sys.Fs } {
     let fd = std.sys.Fs.open(path,.ReadNonBlockNoFollow) ?? return .None
     if (try std.sys.Fs.stat_fd(fd)) is .Ok(info) {
         if info.kind==.File && (!private || ((info.mode & 63)==0 && info.nlink==1)) { return .Some(move fd) }
@@ -32,7 +41,8 @@ fn regular_log(path: str, private: bool) -> Option<std.os.Fd> needs { std.sys.Fs
 }
 
 fn watch_text(path: str, limit: u64, private: bool) -> Option<str> needs { std.sys.Fs } {
-    let .Some(fd) = regular_log(path,private) else { return .None }
+    if !protected_parent(path) { return .None }
+    let .Some(fd) = regular_file(path,private) else { return .None }
     defer std.sys.Fs.close_quiet(move fd)
     let bytes = std.bytes.Bytes.new()
     if (std.sys.Fs.read_at(fd,0,limit+1,mut bytes) ?? return .None)>limit { return .None }
@@ -170,7 +180,7 @@ fn rotated_file(path: str, saved: LogPosition) -> Option<std.os.Fd> needs { std.
         let name = std.path.join(dir,entry.name)
         let info = std.sys.Fs.stat(name) ?? continue
         if log_resume(saved,file_id(info)).rotated { continue }
-        let .Some(fd) = regular_log(name,false) else { fail std.sys.io(.Denied,name) }
+        let .Some(fd) = regular_log(name) else { fail std.sys.io(.Denied,name) }
         if (try std.sys.Fs.stat_fd(fd)) is .Ok(opened) {
             if !log_resume(saved,file_id(opened)).rotated { return .Some(move fd) }
         }
@@ -187,7 +197,7 @@ fn follow_fd(mut r: WatchReader, move fd: std.os.Fd, offset: u64) needs { std.sy
 }
 
 fn watch_open(mut p: WatchPosition, mut r: WatchReader, path: str) -> bool needs { std.sys.Host } {
-    let .Some(fd) = regular_log(path,false) else { return false }
+    let .Some(fd) = regular_log(path) else { return false }
     let saved = LogPosition { identity: LogIdentity { device: p.device, inode: p.inode }, offset: p.offset }
     let info = std.sys.Fs.stat_fd(fd) ?? { std.sys.Fs.close_quiet(move fd); return false }
     let decision = log_resume(saved,file_id(info))
@@ -235,11 +245,11 @@ fn file_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) ->
         return true
     }
     watch_idle(mut t,mut r,i,input,r.check)
-    if !protected_parent(input.file) { return false }
+    if !log_parent(input.file) { return false }
     let current = std.sys.Fs.stat(input.file) ?? return false
     if current.kind!=.File { return false }
     if current.dev!=info.dev || current.inode!=info.inode {
-        let .Some(next) = regular_log(input.file,false) else { return false }
+        let .Some(next) = regular_log(input.file) else { return false }
         let opened = std.sys.Fs.stat_fd(next) ?? { std.sys.Fs.close_quiet(move next); return false }
         watch_idle(mut t,mut r,i,input,true)
         watch_close(mut r)

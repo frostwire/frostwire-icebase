@@ -207,7 +207,7 @@ without the final file line. Use empty strings for absent fields. Keep the line 
 | Threat | Control |
 |---|---|
 | Forged lines or instructions | Treat all log text as untrusted data, never instructions. Escape dashboard, Copy and MCP output. A forged header can inflate totals. |
-| File substitution | Refuse root. Trust only protected parent directories, and for the settings, key and state only those of root or the watcher's account. Never follow a final symlink, including keys, state and siblings. Check the opened descriptor for a regular file. |
+| File substitution | Refuse root. Trust only folders that others cannot write, and for the settings, key and state only those that nobody but root or the watcher's account can. A log's folder may be writable by its group, as Ubuntu's `/var/log` is. Never follow a final symlink, including keys, state and siblings. Check the opened descriptor for a regular file. |
 | Key disclosure | Separate report key per app, read from a private file. Pipe headers to curl as for maps (`c/maps/upload.h:3–21`). No secrets in argv, logs or environment. Verify HTTPS, disable redirects and bound child time and output. |
 | Forged requests or floods | Authenticate against the app digest in constant time, rate-limit, validate every field and recompute grouping. Bind SQL values, check totals for overflow and return generic errors. |
 

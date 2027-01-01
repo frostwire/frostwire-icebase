@@ -74,7 +74,7 @@ fn checkpoint(s: WatchState) needs { std.sys.Host } {
 fn safe_snapshot() -> bool needs { std.sys.Fs } {
     if !protected_parent(WATCH_STATE) { return false }
     if !(std.sys.Fs.exists(WATCH_STATE) ?? return false) { return true }
-    let .Some(fd) = regular_log(WATCH_STATE,true) else { return false }
+    let .Some(fd) = regular_file(WATCH_STATE,true) else { return false }
     std.sys.Fs.close_quiet(move fd)
     true
 }

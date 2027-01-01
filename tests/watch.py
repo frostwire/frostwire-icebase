@@ -125,6 +125,11 @@ def checks():
     Path("unsafe").mkdir()
     Path("unsafe").chmod(0o777)
     Path("unsafe/example.log").touch()
+    # Ubuntu's /var/log is writable by its group. That is fine for a log.
+    Path("unsafe").chmod(0o775)
+    configure(FILE.replace("example.log", "unsafe/example.log"))
+    assert b"web readable" in run("watch", "--check")
+    Path("unsafe").chmod(0o777)
     for parent in ["unsafe", "linked"]:
         if parent == "linked":
             Path("linked").symlink_to(".", target_is_directory=True)
