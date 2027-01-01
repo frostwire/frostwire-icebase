@@ -20,7 +20,7 @@ val fx = platform + if (System.getProperty("os.arch") == "aarch64") "-aarch64" e
 
 dependencies {
     // BEGIN dependency
-    implementation("com.frostwire:icebase-client:1.2.0")
+    implementation("com.frostwire:icebase-client:1.3.0")
     // END dependency
     implementation("org.openjfx:javafx-base:17.0.12:$fx")
     implementation("org.openjfx:javafx-graphics:17.0.12:$fx")

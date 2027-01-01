@@ -10,6 +10,6 @@ repositories {
 
 dependencies {
     // BEGIN dependency
-    implementation("com.frostwire:icebase-android:1.2.0")
+    implementation("com.frostwire:icebase-android:1.3.0")
     // END dependency
 }

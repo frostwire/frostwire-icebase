@@ -98,7 +98,7 @@ One line in the build and one environment variable. The jars are in FrostWire's 
 ```groovy
 repositories { maven { url 'https://dl.frostwire.com/maven' } }
 
-implementation 'com.frostwire:icebase-client:1.2.0'
+implementation 'com.frostwire:icebase-client:1.3.0'
 ```
 
 ```sh

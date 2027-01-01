@@ -39,9 +39,10 @@ freezes on real people's computers. This version is a rewrite in [Blood](https:/
 | Your app | Icebase server | Java library |
 | --- | --- | --- |
 | Server: Spring Boot 2.7 to 4, servlets, Netty | yes | yes |
-| Desktop: Swing | yes | yes |
+| Desktop: Swing and JavaFX | yes | yes |
 | Android | yes | [API 26+](docs/ANDROID.md), crashes, UI stalls, exit counts and active sessions |
 | Native programs, such as Rust | yes | not needed, send the [JSON reports](docs/PARITY.md) |
+| Error logs of a Linux server: PHP, nginx, Rust, the journal | yes | not needed, [`icebase watch`](docs/LOGS.md) reads them |
 
 Icebase replaces Crashlytics and release health. It has no push messages, no database, no screen or
 country statistics, and on purpose no way to count or follow people.

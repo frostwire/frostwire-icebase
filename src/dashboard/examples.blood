@@ -16,39 +16,39 @@ fn example_blocks(key: str) -> Vec<str> {
     match key {
         "spring-boot/kotlin" | "spring-boot/groovy" => [
             "cmVwb3NpdG9yaWVzIHsKICAgIG1hdmVuQ2VudHJhbCgpCiAgICBtYXZlbiB7CiAgICAgICAgdXJsID0gdXJpKCJodHRwczovL2RsLmZyb3N0d2lyZS5jb20vbWF2ZW4iKQogICAgICAgIGNvbnRlbnQgeyBpbmNsdWRlR3JvdXAoImNvbS5mcm9zdHdpcmUiKSB9CiAgICB9Cn0=",
-            "aW1wbGVtZW50YXRpb24oImNvbS5mcm9zdHdpcmU6aWNlYmFzZS1jbGllbnQ6MS4yLjAiKQ==",
+            "aW1wbGVtZW50YXRpb24oImNvbS5mcm9zdHdpcmU6aWNlYmFzZS1jbGllbnQ6MS4zLjAiKQ==",
             "ZXhwb3J0IElDRUJBU0VfVVJMPUBVUkxACmV4cG9ydCBJQ0VCQVNFX0FQUD1AQVBQQA==",
             "ZXhwb3J0IElDRUJBU0VfVEVTVD10cnVl",
         ]
         "spring-boot/maven" => [
             "PHJlcG9zaXRvcnk+CiAgPGlkPmljZWJhc2U8L2lkPgogIDx1cmw+aHR0cHM6Ly9kbC5mcm9zdHdpcmUuY29tL21hdmVuPC91cmw+CjwvcmVwb3NpdG9yeT4=",
-            "PGRlcGVuZGVuY3k+CiAgPGdyb3VwSWQ+Y29tLmZyb3N0d2lyZTwvZ3JvdXBJZD4KICA8YXJ0aWZhY3RJZD5pY2ViYXNlLWNsaWVudDwvYXJ0aWZhY3RJZD4KICA8dmVyc2lvbj4xLjIuMDwvdmVyc2lvbj4KPC9kZXBlbmRlbmN5Pg==",
+            "PGRlcGVuZGVuY3k+CiAgPGdyb3VwSWQ+Y29tLmZyb3N0d2lyZTwvZ3JvdXBJZD4KICA8YXJ0aWZhY3RJZD5pY2ViYXNlLWNsaWVudDwvYXJ0aWZhY3RJZD4KICA8dmVyc2lvbj4xLjMuMDwvdmVyc2lvbj4KPC9kZXBlbmRlbmN5Pg==",
             "ZXhwb3J0IElDRUJBU0VfVVJMPUBVUkxACmV4cG9ydCBJQ0VCQVNFX0FQUD1AQVBQQA==",
             "ZXhwb3J0IElDRUJBU0VfVEVTVD10cnVl",
         ]
         "swing/kotlin" | "swing/groovy" | "javafx/kotlin" | "javafx/groovy" | "cli/kotlin" | "cli/groovy" => [
             "cmVwb3NpdG9yaWVzIHsKICAgIG1hdmVuQ2VudHJhbCgpCiAgICBtYXZlbiB7CiAgICAgICAgdXJsID0gdXJpKCJodHRwczovL2RsLmZyb3N0d2lyZS5jb20vbWF2ZW4iKQogICAgICAgIGNvbnRlbnQgeyBpbmNsdWRlR3JvdXAoImNvbS5mcm9zdHdpcmUiKSB9CiAgICB9Cn0=",
-            "aW1wbGVtZW50YXRpb24oImNvbS5mcm9zdHdpcmU6aWNlYmFzZS1jbGllbnQ6MS4yLjAiKQ==",
+            "aW1wbGVtZW50YXRpb24oImNvbS5mcm9zdHdpcmU6aWNlYmFzZS1jbGllbnQ6MS4zLjAiKQ==",
             "ZXhwb3J0IElDRUJBU0VfVVJMPUBVUkxACmV4cG9ydCBJQ0VCQVNFX0FQUD1AQVBQQA==",
             "Y29tLmZyb3N0d2lyZS5pY2ViYXNlLkljZWJhc2Uuc3RhcnQoKTs=",
             "ZXhwb3J0IElDRUJBU0VfVEVTVD10cnVl",
         ]
         "swing/maven" | "javafx/maven" | "cli/maven" => [
             "PHJlcG9zaXRvcnk+CiAgPGlkPmljZWJhc2U8L2lkPgogIDx1cmw+aHR0cHM6Ly9kbC5mcm9zdHdpcmUuY29tL21hdmVuPC91cmw+CjwvcmVwb3NpdG9yeT4=",
-            "PGRlcGVuZGVuY3k+CiAgPGdyb3VwSWQ+Y29tLmZyb3N0d2lyZTwvZ3JvdXBJZD4KICA8YXJ0aWZhY3RJZD5pY2ViYXNlLWNsaWVudDwvYXJ0aWZhY3RJZD4KICA8dmVyc2lvbj4xLjIuMDwvdmVyc2lvbj4KPC9kZXBlbmRlbmN5Pg==",
+            "PGRlcGVuZGVuY3k+CiAgPGdyb3VwSWQ+Y29tLmZyb3N0d2lyZTwvZ3JvdXBJZD4KICA8YXJ0aWZhY3RJZD5pY2ViYXNlLWNsaWVudDwvYXJ0aWZhY3RJZD4KICA8dmVyc2lvbj4xLjMuMDwvdmVyc2lvbj4KPC9kZXBlbmRlbmN5Pg==",
             "ZXhwb3J0IElDRUJBU0VfVVJMPUBVUkxACmV4cG9ydCBJQ0VCQVNFX0FQUD1AQVBQQA==",
             "Y29tLmZyb3N0d2lyZS5pY2ViYXNlLkljZWJhc2Uuc3RhcnQoKTs=",
             "ZXhwb3J0IElDRUJBU0VfVEVTVD10cnVl",
         ]
         "android/kotlin" | "android/groovy" => [
             "cmVwb3NpdG9yaWVzIHsKICAgIG1hdmVuQ2VudHJhbCgpCiAgICBtYXZlbiB7CiAgICAgICAgdXJsID0gdXJpKCJodHRwczovL2RsLmZyb3N0d2lyZS5jb20vbWF2ZW4iKQogICAgICAgIGNvbnRlbnQgeyBpbmNsdWRlR3JvdXAoImNvbS5mcm9zdHdpcmUiKSB9CiAgICB9Cn0=",
-            "aW1wbGVtZW50YXRpb24oImNvbS5mcm9zdHdpcmU6aWNlYmFzZS1hbmRyb2lkOjEuMi4wIik=",
+            "aW1wbGVtZW50YXRpb24oImNvbS5mcm9zdHdpcmU6aWNlYmFzZS1hbmRyb2lkOjEuMy4wIik=",
             "Y29tLmZyb3N0d2lyZS5pY2ViYXNlLkljZWJhc2VBbmRyb2lkLmNvbmZpZ3VyZSh0aGlzKQogICAgLnVybCgiQFVSTEAiKS5hcHAoIkBBUFBAIikKICAgIC5lbmFibGVkKGNvbnNlbnQpLmluc3RhbGwoKTs=",
             "Y3VybCAtaSAtSCAnQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uJyAnQFVSTEAvJyAtZCAnewogICJzY2hlbWFfdmVyc2lvbiI6MSwgInBsYXRmb3JtIjoiQEFQUEAiLCAicmVwb3J0X3R5cGUiOiJjcmFzaCIsCiAgImFwcF92ZXJzaW9uIjoiMSIsICJhcHBfYnVpbGQiOiIxIiwKICAicmVwb3J0X25vbmNlIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLAogICJvc192ZXJzaW9uIjoiMTQiLCAicnVudGltZV92ZXJzaW9uIjoiMTciLCAibWVtb3J5X2J1Y2tldCI6Imd0ZV8yZyIsCiAgImV4Y2VwdGlvbl9jbGFzcyI6IkljZWJhc2VUZXN0Q3Jhc2giLCAic3RhY2tfZnJhbWVzIjpbXQp9Jw==",
         ]
         "android/maven" => [
             "PHJlcG9zaXRvcnk+CiAgPGlkPmljZWJhc2U8L2lkPgogIDx1cmw+aHR0cHM6Ly9kbC5mcm9zdHdpcmUuY29tL21hdmVuPC91cmw+CjwvcmVwb3NpdG9yeT4=",
-            "PGRlcGVuZGVuY3k+CiAgPGdyb3VwSWQ+Y29tLmZyb3N0d2lyZTwvZ3JvdXBJZD4KICA8YXJ0aWZhY3RJZD5pY2ViYXNlLWFuZHJvaWQ8L2FydGlmYWN0SWQ+CiAgPHZlcnNpb24+MS4yLjA8L3ZlcnNpb24+CjwvZGVwZW5kZW5jeT4=",
+            "PGRlcGVuZGVuY3k+CiAgPGdyb3VwSWQ+Y29tLmZyb3N0d2lyZTwvZ3JvdXBJZD4KICA8YXJ0aWZhY3RJZD5pY2ViYXNlLWFuZHJvaWQ8L2FydGlmYWN0SWQ+CiAgPHZlcnNpb24+MS4zLjA8L3ZlcnNpb24+CjwvZGVwZW5kZW5jeT4=",
             "Y29tLmZyb3N0d2lyZS5pY2ViYXNlLkljZWJhc2VBbmRyb2lkLmNvbmZpZ3VyZSh0aGlzKQogICAgLnVybCgiQFVSTEAiKS5hcHAoIkBBUFBAIikKICAgIC5lbmFibGVkKGNvbnNlbnQpLmluc3RhbGwoKTs=",
             "Y3VybCAtaSAtSCAnQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9qc29uJyAnQFVSTEAvJyAtZCAnewogICJzY2hlbWFfdmVyc2lvbiI6MSwgInBsYXRmb3JtIjoiQEFQUEAiLCAicmVwb3J0X3R5cGUiOiJjcmFzaCIsCiAgImFwcF92ZXJzaW9uIjoiMSIsICJhcHBfYnVpbGQiOiIxIiwKICAicmVwb3J0X25vbmNlIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLAogICJvc192ZXJzaW9uIjoiMTQiLCAicnVudGltZV92ZXJzaW9uIjoiMTciLCAibWVtb3J5X2J1Y2tldCI6Imd0ZV8yZyIsCiAgImV4Y2VwdGlvbl9jbGFzcyI6IkljZWJhc2VUZXN0Q3Jhc2giLCAic3RhY2tfZnJhbWVzIjpbXQp9Jw==",
         ]

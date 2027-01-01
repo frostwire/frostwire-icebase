@@ -1,6 +1,7 @@
-UNRELEASED
+1.3.0 2027-01-01
 
   - Errors from server logs, beside the reports of your apps: PHP and WordPress, nginx, Rust programs, the Linux journal and plain text logs. icebase watch reads them where they are written and sends the words of each error with its values masked. icebase watch --check shows first what would leave the server. See docs/LOGS.md.
+  - A freeze report may name the lock the UI waited for and show the stack of the thread that held it.
   - Add an app by name and follow a setup guide with your server address, build tool and a test crash that links to the issue.
   - Test launches send only the sample report and leave session counts and crash-free and freeze-free rates unchanged.
   - Android sends a heartbeat every four minutes during quiet background work and sleeps between beats.

@@ -12,7 +12,7 @@ repositories {
 
 dependencies {
     // BEGIN dependency
-    implementation("com.frostwire:icebase-client:1.2.0")
+    implementation("com.frostwire:icebase-client:1.3.0")
     // END dependency
 }
 

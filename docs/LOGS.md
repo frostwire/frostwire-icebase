@@ -1,13 +1,13 @@
 # Local error logs
 
-Linux proposal. A background `icebase watch` reads logs beside their writers. Run one in the container
+For Linux. A background `icebase watch` reads logs beside their writers. Run one in the container
 for PHP and nginx and another on the host for Rust and cron. Both can report to one Icebase app. Give
 each input a distinct, stable `origin`. Nothing runs in the page request.
 
 ## Setup
 
 With Icebase installed and the receiver behind HTTPS, use these five commands. Run the first two on the
-receiver. The proposed registration command adds a `logs` app, keeps a SHA-256 digest and creates a private file
+receiver. The registration command adds a `logs` app, keeps a SHA-256 digest and creates a private file
 with a fresh report key. Provision that file securely on each watcher as `/etc/icewatch/key`. Run the
 last three as the unprivileged service account on each machine.
 
@@ -69,9 +69,7 @@ MESSAGE byte array is bounded by the 64 KiB line limit. Reject duplicate keys. D
 UTF-8 with replacement characters and mask each word containing one. Hold incomplete lines until LF.
 Flush complete pending entries at the next boundary or after two idle seconds. Never join across files or units.
 
-MySQL comes later. The first database is managed and has no local log. When a feed exists, parse its
-timestamp, thread, severity and subsystem, remove SQL and test against synthetic examples before adding a
-wire source.
+MySQL and MariaDB have no parser of their own yet. `text` picks up the lines they mark `[ERROR]`.
 
 ## Keep words, mask values
 
@@ -210,50 +208,3 @@ without the final file line. Use empty strings for absent fields. Keep the line 
 | File substitution | Refuse root. Trust only folders that others cannot write, and for the settings, key and state only those that nobody but root or the watcher's account can. A log's folder may be writable by its group, as Ubuntu's `/var/log` is. Never follow a final symlink, including keys, state and siblings. Check the opened descriptor for a regular file. |
 | Key disclosure | Separate report key per app, read from a private file. Pipe headers to curl as for maps (`c/maps/upload.h:3–21`). No secrets in argv, logs or environment. Verify HTTPS, disable redirects and bound child time and output. |
 | Forged requests or floods | Authenticate against the app digest in constant time, rate-limit, validate every field and recompute grouping. Bind SQL values, check totals for overflow and return generic errors. |
-
-## Four implementation pieces
-
-Proposed pure Blood interfaces. LogStep returns a clean frame, optional event and loss. LogCount splits kept and lost amounts.
-
-```blood
-fn log_scrub(message: str) -> str
-fn log_decode(raw: [u8]) -> Option<LogBatch>
-fn log_group(batch: LogBatch) -> str
-fn log_line(source: str, line: [u8]) -> LogLine
-fn log_step(frame: LogFrame, line: LogLine, idle: bool) -> LogStep
-fn log_resume(saved: LogPosition, seen: LogIdentity) -> LogDecision
-fn log_add(current: i64, delta: i64) -> LogCount
-```
-
-Paths below are relative to `src/` except tests and docs. Each piece owns its files.
-
-1. **Contract and masking** — add `logs/contract.blood`, `logs/scrub.blood` and `logs/codec.blood`.
-   Add logs and digest settings at `settings_rules.blood:26–28,43,64` and `settings_file.blood:4`.
-   Update the privacy exception at `docs/DESIGN.md:19–21` when shipping.
-   **Done** when `tests/log_contract.blood` round-trips all five bodies, checks all 25 vectors,
-   UTF-8 cuts, idempotence, duplicate keys, invalid locations and grouping across line changes.
-2. **Parsing** — add `watch/lines.blood`, `watch/frames.blood` and `watch/journal.blood`.
-   **Done** when `tests/log_parse.blood` splits each fixture at every byte, counts a PHP stack,
-   Rust panic or traceback once, tests ignore and words settings and fuzzes malformed input
-   without traps or marked secrets in frames. Every output must pass piece 1.
-3. **Watcher and setup** — add `watch/command.blood`, `watch/files.blood`, `watch/state.blood`
-   and `watch/send.blood`. Dispatch both commands before setup locking at `commands.blood:99–115`
-   with Host from `main.blood:130–138`. Use Blood 0.0.25 `std.sys.Fs` stat_fd, read_at, sync
-   and rename, ReadNonBlockNoFollow for inputs and spawn_io for curl and journalctl.
-   Document both helpers in `DEPENDENCIES.md` and the feature in `changelog.txt` under UNRELEASED.
-   **Done** when `tests/watch.py` proves check mode is inert and exercises rotation, shrink,
-   gzip gaps, cursor loss, symlinks, crashes around rename and reply, TLS failure and all limits.
-4. **Receiver and views** — add `ingest/log_reports.blood`, `store/log_save.blood` and `dashboard/log_detail.blood`.
-   At `main.blood:39–50` require log type and logs app together. Reject probes and log presence
-   including implicit defaults at `ingest/presence.blood:3–7`. Reuse LIVE recent
-   (`store/schema.blood:90–102`, `ingest/metrics.blood:40–44`) with rollback on failure.
-   Replace the unit increment in `ingest/issues.blood:78–81` only for logs. Store one validated
-   payload without batch id, using unknown, 0 and linux for version, build and OS
-   (`store/schema.blood:12–22`). Weight expiry and recount at `store/settings_store.blood:96–107`.
-   Show and filter origin, source and level at `store/issue_queries.blood:3–5,29–43`,
-   `dashboard/dashboard.blood:112–127`, `catalog.blood:21–28` and `mcp/tools.blood:50–69`.
-   Show template, location and count at `ingest/titles.blood:100`, `dashboard/detail.blood:43–55`,
-   `mcp/tool_output.blood:49–57` and `mcp/report_copy.blood:119–135`. Page by batches.
-   **Done** when `tests/log_ingest.py` covers auth, re-scrubbing, rollback, retries and restart,
-   `tests/log_views.py` shows 80 + 3 as two pages, 83 occurrences and 3 after expiry,
-   and `make gates` passes with unchanged parity tests.

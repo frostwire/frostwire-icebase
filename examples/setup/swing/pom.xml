@@ -24,7 +24,7 @@
     <dependency>
       <groupId>com.frostwire</groupId>
       <artifactId>icebase-client</artifactId>
-      <version>1.2.0</version>
+      <version>1.3.0</version>
     </dependency>
     <!-- END dependency -->
   </dependencies>

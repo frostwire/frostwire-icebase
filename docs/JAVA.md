@@ -28,7 +28,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.frostwire:icebase-client:1.2.0")
+    implementation("com.frostwire:icebase-client:1.3.0")
 }
 ```
 
@@ -47,7 +47,7 @@ Add this entry inside `<dependencies>`.
 <dependency>
   <groupId>com.frostwire</groupId>
   <artifactId>icebase-client</artifactId>
-  <version>1.2.0</version>
+  <version>1.3.0</version>
 </dependency>
 ```
 
@@ -304,7 +304,7 @@ prints the exact JSON locally. No running server is needed.
 
 ```sh
 make client
-jar=client/build/libs/icebase-client-1.2.0.jar
+jar=client/build/libs/icebase-client-1.3.0.jar
 cat >client/build/Demo.java <<'JAVA'
 import com.frostwire.icebase.Icebase;
 
@@ -474,7 +474,7 @@ separated by dots or slashes. A single identifier also qualifies.
 ## Agent
 
 With the same environment variables, launch your application with
-`java -javaagent:client/build/libs/icebase-client-1.2.0.jar -jar demo.jar`.
+`java -javaagent:client/build/libs/icebase-client-1.3.0.jar -jar demo.jar`.
 The agent calls start before main and changes no bytecode.
 
 ## Troubleshooting
