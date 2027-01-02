@@ -26,12 +26,13 @@ fn call_tool(params: std.json.Value, now: i64) -> str needs { Settings, Native, 
         let props = field(field(tool, "inputSchema"), "properties")
         let unknown = unknown_keys(args, props)
         if unknown != "" { return invalid_arg(unknown) }
-        for k in ["status", "os", "product", "range"] {
+        for k in ["status", "os", "product", "range", "sort"] {
             if !has(args, k) { continue }
             let words = match k {
                 "status" => STATUSES
                 "os" => SYSTEMS
                 "product" => products()
+                "sort" => SORTS
                 _ => RANGES
             }
             if !one(string(args,k), words) { return invalid_arg("$k must be one of: ${words.replace(" ",", ")}") }
@@ -72,7 +73,7 @@ fn list_tool(args: std.json.Value) -> str needs { Settings, Native } {
     issue_list(issue_page(IssueFilter {
         status: field(args,"status").as_str() ?? "open", build, os: string(args,"os"),
         origin: string(args,"origin"), source: string(args,"source"), level: string(args,"level"),
-        kind, platform: string(args,"product"), since, fingerprint: "", limit
+        sort: field(args,"sort").as_str() ?? "newest", kind, platform: string(args,"product"), since, fingerprint: "", limit
     }))
 }
 

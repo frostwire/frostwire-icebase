@@ -129,7 +129,14 @@ cookies: other sites of the same domain set those, so the first one counts and
 oversized ones are skipped. Settings POST bodies allow 64 KiB, 2,048 bytes per
 value and 4,096 for the extra fields list. Each setting still has its own limit.
 
-The inbox shows 100 issues per page in stable order, newest first.
+The inbox shows 100 issues per page. **Newest** (the default) puts issues
+with the latest report first. **Most reports** uses the total shown on each
+issue, including occurrences in log batches. Ties go to the latest report,
+then to the fingerprint in ascending order. Changing order returns to page 1.
+The dashboard and MCP `list_issues` accept `sort=newest` or `sort=reports`.
+The dashboard omits the default from links and falls back to it for unknown
+values. MCP rejects unknown values.
+
 The picker lists up to 1,024 builds per product. Dashboard and MCP share
 issue summaries, Copy text, release counts and percentage calculations.
 All assets are compiled in. The CSP allows the local stylesheet and script

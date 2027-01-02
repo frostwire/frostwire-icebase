@@ -37,6 +37,11 @@ with server(target, credentials(), "adapter") as c:
         contains(item["title"], title, "Box.run")
         contains(c.tool("get_issue", fingerprint=fp), title, "demo.Box.run")
         contains(c.page("?kind="+kind), title, "Box.run")
+        page = c.page("?build=&kind="+kind+"&sort=reports")
+        contains(page, "Most reports", 'name="sort" value="reports"', 'name="kind"',
+                 f'?status=open&build=&kind={kind}">Newest', f'&kind={kind}&sort=reports&issue={fp}')
+        c.page(form=dict(action="select_build", kind=kind, build="12", sort="reports", csrf_token=c.csrf),
+               status=303, location=f"?status=open&build=12&kind={kind}&sort=reports")
     counts = dict(requests=20, failed_requests=2, stuck_requests=1)
     sid = beat(c, platform="ledger", **counts)
     beat(c, sid, platform="ledger", **counts)

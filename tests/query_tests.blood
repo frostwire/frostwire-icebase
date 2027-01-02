@@ -17,3 +17,9 @@ test "rates round once and malformed totals cannot overflow" {
     assert decimal_percent(ratio(0, 9223372036854775807, true)) == "null"
     assert decimal_percent(ratio(-1, 1, false)) == "null"
 }
+
+test "inbox links omit the default order and ignore unknown orders" {
+    assert sort_param("newest") == ""
+    assert sort_param("reports") == "&sort=reports"
+    assert sort_param("reports&page=2") == ""
+}

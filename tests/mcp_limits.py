@@ -32,6 +32,21 @@ with server(args, keys, 'limits') as c:
     rpc_error(c, dict(PING, method='tools/call', params=dict(
         name='list_issues', arguments={str(i): i for i in range(65)})), -32602)
     equal(c.tool('list_issues', since='2032-01-01T01:00:00+01:00')['total'], 1)
+    c.report(CRASH)
+    c.at(1)
+    tied = [c.report(dict(CRASH, exception_class='demo.'+name)) for name in ('One', 'Two')]
+    c.at(2)
+    latest = c.report(dict(CRASH, exception_class='demo.Three'))
+    def ids(**args):
+        return [row['id'] for row in c.tool('list_issues', **args)['issues']]
+    equal(ids(), ids(sort='newest'))
+    equal(ids()[0], latest[:12])
+    equal(ids(sort='reports'), [item[:12] for item in [fp, latest, *sorted(tied)]])
+    equal(ids(sort='reports', limit=1), [fp[:12]])
+    for value in ('', 'bad', 'reports newest', 1, None):
+        c.tool('list_issues', 'sort must be one of: newest, reports', sort=value)
+    sort = c.rpc('tools/list')['tools'][0]['inputSchema']['properties']['sort']
+    equal((sort['type'], sort['enum'], sort['default']), ('string', ['newest', 'reports'], 'newest'))
     c.tool('release_metrics')
     c.privacy()
     offline = c.data.parent / 'offline'

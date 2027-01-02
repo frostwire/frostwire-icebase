@@ -36,6 +36,16 @@ fn filters_url(platform: str, status: str, build: str, os: str, kind: str) -> st
     "?${product_param(platform)}status=$status&build=$build$tail"
 }
 
+fn selected_sort(args: std.json.Value) -> str { choice(args,"sort",SORTS,"newest") }
+
+fn sort_param(sort: str) -> str {
+    if sort=="reports" { "&sort=reports" } else { "" }
+}
+
+fn sort_field(sort: str) -> str {
+    if sort=="reports" { r#"<input type="hidden" name="sort" value="reports">"# } else { "" }
+}
+
 fn after_change(platform: str, params: std.json.Value) -> str needs { Settings } {
     let query = if platform == primary() { "" } else { "product=$platform" }
     for k in ["status","build","os"] {
@@ -48,6 +58,10 @@ fn after_change(platform: str, params: std.json.Value) -> str needs { Settings }
     let kind = chosen_event(params,platform)
     if kind!="" { query.push("&kind=$kind") }
     if app_kind(platform)=="logs" { query.push(log_params(log_choice(params,"origin"),log_choice(params,"source"),log_choice(params,"level"))) }
+    if selected_sort(params)=="reports" {
+        if query!="" { query.push("&") }
+        query.push("sort=reports")
+    }
     "?$query"
 }
 
@@ -95,6 +109,7 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
         let build = string(form,"build")
         if valid && has(form,"build") && (build == "" || listed(platform,build,builds)) {
             let url = filters_url(platform,selected_status(form),build,choice(form,"os",SYSTEMS,""),chosen_event(form,platform))
+            url.push(sort_param(selected_sort(form)))
             let age = if build == "" { 0i64 } else { 31536000i64 }
             return redirect(303,url).with_header("Set-Cookie",cookie(name,build,v.now,age,v.secure))
         }
@@ -111,7 +126,7 @@ fn dashboard(v: Visit, csrf: str, valid: bool) -> http.Response needs { Settings
     let num = index_param(args,"page")
     let offset = if num > 1 && num <= 100000000 { (num-1)*PAGE_SIZE } else { 0i64 }
     let kind = chosen_event(args,platform)
-    let f = IssueFilter { kind: kind.clone(), status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
+    let f = IssueFilter { sort: selected_sort(args), kind: kind.clone(), status: if status=="all" { "" } else { status.clone() }, build: build.clone(),
         os: os.clone(), platform: platform.clone(), fingerprint: "", since: "", limit: PAGE_SIZE, offset }
     let logs = app_kind(platform)=="logs"
     if logs {

@@ -1,6 +1,7 @@
 namespace icebase
 
 const STATUSES: str = "open closed ignored"
+const SORTS: str = "newest reports"
 const SYSTEMS: str = "windows macos linux"
 const RANGES: str = "24h 7d 30d"
 
@@ -25,6 +26,7 @@ fn catalog() -> std.json.Value needs { Settings } {
              "product":{"type":"string","enum":PRODUCTS,"description":|product_help|},
              |kind||logs|"os":{"type":"string","enum":SYSTEMS},
              "build":{"type":"string","pattern":BUILD_PATTERN,"description":"Only issues reported by this BUILD_TERM."},
+             "sort":{"type":"string","enum":SORTS,"default":"newest","description":"Order by latest report or by total reports per issue, highest first. Break count ties by latest report, then fingerprint."},
              "since":{"type":"string","description":"Only issues last seen at or after this ISO-8601 UTC time, e.g. 2026-10-20T00:00:00Z."},
              "limit":{"type":"integer","minimum":1,"maximum":200,"default":50}
          },"additionalProperties":false},"annotations":{"readOnlyHint":true}},
@@ -53,7 +55,7 @@ fn catalog() -> std.json.Value needs { Settings } {
     let pattern = if numeric { "^[0-9]{1,9}$$" } else { "^[A-Za-z0-9_.-]{1,32}$$" }
     let template = schema.replace("DEFAULT_APP",std.json.encode(primary()))
         .replace("BUILD_PATTERN",std.json.encode(pattern)).replace("BUILD_TERM",if numeric { "build number" } else { "build" }).replace("PREFIX", prefix).replace("PRODUCTS", choices(products()))
-        .replace("STATUSES", choices(STATUSES)).replace("SYSTEMS", choices(SYSTEMS)).replace("RANGES", choices(RANGES))
+        .replace("SORTS", choices(SORTS)).replace("STATUSES", choices(STATUSES)).replace("SYSTEMS", choices(SYSTEMS)).replace("RANGES", choices(RANGES))
     // Never interpret replacement text as another template variable.
     let product_help = "Filter by application id. Omit to include every application."
     let metrics_help = "Active, crash-free and stall-free sessions per release. Only sessions reporting a stall count contribute to edt_stall_free_percent."

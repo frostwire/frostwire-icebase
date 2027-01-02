@@ -19,6 +19,10 @@ fn log_params(origin: str, source: str, level: str) -> str {
 }
 
 fn view_url(f: IssueFilter, status: str, os: str) -> str needs { Settings } {
+    "${view_base(f,status,os)}${sort_param(f.sort)}"
+}
+
+fn view_base(f: IssueFilter, status: str, os: str) -> str needs { Settings } {
     "${filters_url(f.platform,status,f.build,os,f.kind)}${log_params(f.origin,f.source,f.level)}"
 }
 
@@ -33,7 +37,7 @@ fn log_controls(d: Desk) -> str {
     "<form class=\"filters\" method=\"get\">
         <input type=\"hidden\" name=\"product\" value=\"${f.platform}\">
         <input type=\"hidden\" name=\"status\" value=\"${d.status}\">
-        <label>Origin <input name=\"origin\" maxlength=\"40\" value=\"${html(f.origin)}\"></label>
+        ${sort_field(f.sort)}<label>Origin <input name=\"origin\" maxlength=\"40\" value=\"${html(f.origin)}\"></label>
         <label>Source ${log_select("source",LOG_SOURCES,f.source)}</label>
         <label>Level ${log_select("level","error warning",f.level)}</label>
         <button type=\"submit\">Filter logs</button></form>"

@@ -121,6 +121,11 @@ The same case covers malformed JSON, invalid UTF-8, an unpaired surrogate, BOM, 
 
 ## Dashboard
 
+Icebase adds Newest and Most reports to the inbox filters and a `sort`
+property to the MCP `list_issues` schema. The snapshot checks remove the
+exact default control and that one schema property before comparing with
+the original PHP checksums. Separate dashboard and MCP tests cover both orders.
+
 | Behavior | Cases |
 | --- | --- |
 | GET /admin.php issues an HTTP-only, SameSite Strict session cookie and a 64-character lowercase hex CSRF field. Correct fixed account and password plus matching token rotate the session and redirect with 303. Wrong credentials or token give the same 401 page. Already signed-in login redirects. Valid logout rotates the session, clears remember and redirects. | [signin], [disabled], [misconfigured] |
@@ -128,7 +133,7 @@ The same case covers malformed JSON, invalid UTF-8, an unpaired surrogate, BOM, 
 | Desktop default, CLI always available, Android tab when selected or after reporting. Open by default, explicit closed, ignored or all. Invalid status and product fall back. OS pills for Windows, macOS and Linux use distinct issue counts per status, product and build. Filter combinations must match a single report. | [filters], [actions], [listing] |
 | Build picker sorts numerically descending. Saved build per product for 365 days, explicit query including empty overrides cookie. Only listed 1–32 character release tokens accepted. CSRF required to save or clear. Selection redirects with 303 preserving valid filters. | [filters], [escaping] |
 | Issue selection marks all occurrences viewed before listing. A new occurrence restores unread. Offset zero is newest, negative defaults to zero, excessive clamps to oldest. Invalid selection leaves the list. Status POST defaults to update, validates full lowercase fingerprint, CSRF, action and status. Only closed issues can be deleted, with all reports. Success redirects with 302. Errors render in the page. | [actions], [filters] |
-| Login, denied, empty inbox, selected hostile detail, chart pages and both versioned static assets have byte length and CRC32 checks. Only random CSRF values are substituted in HTML. Check escaped markup, both quotes, ampersand, pretty JSON and hidden copy text against the tool output. | [signin], [escaping], [charts], [assets] |
+| Login, denied, empty inbox, selected hostile detail, chart pages and both versioned static assets have byte length and CRC32 checks. Random CSRF values are substituted in HTML. Check escaped markup, both quotes, ampersand, pretty JSON and hidden copy text against the tool output. | [signin], [escaping], [charts], [assets] |
 | Copy text includes title, different raw event, short ID, lifecycle, counts by ascending build, UTC times, selected report and only present environment fields in display order. Check flags, thread and CPU summaries, GC, heap, zero index totals, causes, native and unknown lines, missing stack, watchdog, CLI panic and stall. | [copies], [escaping] |
 
 ## MCP at `/mcp.php`

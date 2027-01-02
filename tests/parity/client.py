@@ -39,6 +39,13 @@ def contains(text, *parts):
 
 
 def snapshot(name, text, size, checksum):
+    # Only the default inbox order control is new in these dashboard snapshots.
+    if name in ('empty', 'detail', 'hourly', 'weekly', 'monthly', 'engine'):
+        base = '?' + ('product=cli&' if name == 'engine' else '') + 'status=open&build='
+        control = (' <span class="filter-label">Sort</span> '
+                   f'<a class="active" href="{base}">Newest</a>'
+                   f'<a class="" href="{base}&sort=reports">Most reports</a>')
+        text = text.replace(control, '', 1)
     data = text.encode()
     # The original names its page in links and forms, Icebase leaves the name out.
     data = data.replace(b'"?"', b'"admin.php"').replace(b'"?', b'"admin.php?')

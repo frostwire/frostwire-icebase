@@ -11,7 +11,7 @@ from client import contains, equal
 with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
     c.post(BATCH, headers=AUTH)
     [(fp,)] = c.sql("SELECT fingerprint FROM issues")
-    worker = dict(BATCH, batch_id=secrets.token_hex(16), origin="worker", source="rust",
+    worker = dict(BATCH, batch_id=secrets.token_hex(16), origin="worker", source="rust", count=100,
                   level="error", location="app::index")
     c.post(worker, headers=AUTH)
     c.at(3600)
@@ -44,6 +44,13 @@ with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
     equal(c.sql("SELECT viewed_count FROM issues WHERE fingerprint=?", (fp,)), [(83,)])
     equal(issue["builds"], [83])
     equal(issue["count"], 80)
+    ranked = c.page(query + "&sort=reports")
+    contains(ranked, 'name="sort" value="reports"', 'level=warning&sort=reports&issue='+fp+'&report=1',
+             'level=warning">Newest', 'level=warning&sort=reports">Most reports')
+    # One batch can outweigh two.
+    equal([row["occurrences"] for row in listing(c, sort="reports")], [100, 83])
+    ordered = c.page("?sort=reports")
+    equal(re.findall(r'&issue=([0-9a-f]{64})', ordered)[1], fp)
     # Force the fallback recount for a stale total as well as ordinary subtraction.
     c.sql("UPDATE issues SET occurrence_count=1 WHERE fingerprint<>?", (fp,))
     c.post(dict(worker, batch_id=secrets.token_hex(16), count=7), headers=AUTH)

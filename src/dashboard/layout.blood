@@ -66,6 +66,10 @@ fn controls(d: Desk) -> str needs { Settings } {
         out.push("                    $link\n")
     }
     let all = tab(status=="all",view_url(f,"all",f.os),"All")
+    let base = view_base(f,status,f.os)
+    all.push(" <span class=\"filter-label\">Sort</span> ")
+    all.push(tab(f.sort=="newest",base,"Newest"))
+    all.push(tab(f.sort=="reports","$base&sort=reports","Most reports"))
     // Logs have no builds, and all come from Linux.
     if app_kind(platform)=="logs" { return "$out                $all\n    </nav>\n" }
     let os = if f.os == "" { "" } else { "<input type=\"hidden\" name=\"os\" value=\"${f.os}\">" }
@@ -81,7 +85,7 @@ fn controls(d: Desk) -> str needs { Settings } {
             <input type=\"hidden\" name=\"product\" value=\"$platform\">
             ${csrf_field(d.csrf)}
             <input type=\"hidden\" name=\"status\" value=\"$status\">
-            $os            <label for=\"build\">Build</label>
+            ${sort_field(f.sort)}$os            <label for=\"build\">Build</label>
             <select id=\"build\" name=\"build\" onchange=\"this.form.submit()\">
                 <option value=\"\">All builds</option>
                 ")

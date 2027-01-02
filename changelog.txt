@@ -1,3 +1,7 @@
+UNRELEASED
+
+  - Show issues with the most reports first in the inbox or through MCP. Newest stays the default.
+
 1.3.0 2027-01-01
 
   - Errors from server logs, beside the reports of your apps: PHP and WordPress, nginx, Rust programs, the Linux journal and plain text logs. icebase watch reads them where they are written and sends the words of each error with its values masked. icebase watch --check shows first what would leave the server. See docs/LOGS.md.

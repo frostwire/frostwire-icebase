@@ -88,9 +88,42 @@ with server(args, keys, 'pages') as c:
     contains(second, 'Previous page', 'Next page')
     ids = re.findall(r'&issue=([0-9a-f]{64})', first+second)
     equal((len(ids), len(set(ids))), (200, 200))
+    # Put the most frequent issue last by timestamp and split a tie across pages.
+    [(last,)] = c.sql("SELECT max(fingerprint) FROM issues")
+    c.sql("UPDATE issues SET occurrence_count=20, last_seen_at='2031-01-01T00:00:00Z' WHERE fingerprint=?", (last,))
+    base = '?status=closed&build=9&os=macos'
+    ranked = base+'&sort=reports'
+    top = c.page(ranked)
+    more = c.page(ranked+'&page=2')
+    expected = [last] + sorted(ids)[:199]
+    equal(re.findall(r'&issue=([0-9a-f]{64})', top+more), expected)
+    contains(top, ranked+'&page=2', ranked+'&issue='+last, '?status=open&build=9&os=macos&sort=reports',
+             '?status=closed&build=9&os=linux&sort=reports')
+    contains(more, ranked+'&page=1', ranked+'&page=2&issue='+expected[100],
+             f'href="{base}">Newest</a>', f'class="active" href="{ranked}">Most reports</a>')
+    contains(c.page(ranked+'&issue='+last), ranked+'&issue='+last+'&report=1')
+    for value in ('newest', 'unknown', 'reports%26page%3D2'):
+        equal(c.page(base+'&sort='+value), c.page(base))
+    assert 'sort=newest' not in c.page(base)
     contains(c.page('?status=closed&page='+'9'*1024), 'Next page')
     c.privacy()
 print('PASS issue paging across tied timestamps')
+
+with server(args, keys, 'sorting') as c:
+    c.login()
+    fp = c.report(dict(CRASH, os_name='Linux'))
+    query = '?status=all&build=11&os=linux&sort=reports'
+    page = c.page(query)
+    build = re.search(r'<form class="build-filter".*?</form>', page, re.S)[0]
+    fields = dict(re.findall(r'name="(\w+)" value="([^"]*)"', build))
+    equal(fields['sort'], 'reports')
+    c.page(form=dict(fields, build='11'), status=303, location=query)
+    c.page(form=dict(fields, build='11', sort='bad'), status=303, location=query.split('&sort')[0])
+    for action in ('status', 'delete'):
+        c.page(query+'&issue='+fp, form=dict(action=action, fingerprint=fp, status='closed', csrf_token=c.csrf),
+               status=302, location=query)
+    c.privacy()
+print('PASS inbox order through build, status and delete redirects')
 
 with server(args, keys, 'labels') as c:
     c.login()
