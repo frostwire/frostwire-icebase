@@ -69,7 +69,121 @@ MESSAGE byte array is bounded by the 64 KiB line limit. Reject duplicate keys. D
 UTF-8 with replacement characters and mask each word containing one. Hold incomplete lines until LF.
 Flush complete pending entries at the next boundary or after two idle seconds. Never join across files or units.
 
-MySQL and MariaDB have no parser of their own yet. `text` picks up the lines they mark `[ERROR]`.
+## Database logs
+
+Add entries like these to `input`.
+
+```toml
+  { origin = "db", source = "mysql", file = "error.log", warnings = "yes" },
+  { origin = "cache", source = "redis", file = "cache.log" },
+```
+
+Give the watcher access **only to the error log** of MySQL 8 or MariaDB. Never point it at the
+general or slow query log, even for a preview. Those contain private SQL. File names are arbitrary,
+so enforce that boundary with file permissions. For containers keep query logging out of both
+output streams. The parser matches a timestamp, numeric thread and severity in order, skips notes
+and system messages and discards the entire diagnostic. It keeps a leading six-digit `MY-` code
+or uses a fixed category such as “Access denied”. This protects even unquoted names and SQL
+fragments. Unknown errors without a code group together. Set `words = "no"` to drop even the code.
+
+Redis and Valkey have no error level. Among lines marked `#`, count recognized persistence
+failures, memory exhaustion, MISCONF, failed listener binds and crashes as errors. Persistence
+detection uses keywords and can miss failures such as a bad RDB checksum. Other `#` lines are
+warnings, off by default. Ignore ordinary status, verbose and debug lines. Fold a bug report
+through its end banner or idle timeout, subject to the entry limit. Only fixed labels leave
+the parser. For both databases, `ignore` matches these labels or codes.
+Counts track matching log lines, so when Redis logs two lines for one failed bind or background save, it counts twice.
+
+## Docker on Linux
+
+| Way to read | Access and trade-off |
+|---|---|
+| Daemon [json-file](https://docs.docker.com/engine/logging/drivers/json-file/) | A carefully scoped file grant could expose only that container's raw output. Rotation and recreation complicate permissions. Docker reserves these files for the daemon. Never grant access to the whole data directory. |
+| `docker logs --follow` | Convenient live streams, but the usual rootful [Docker socket or docker group](https://docs.docker.com/engine/install/linux-postinstall/) grants root on the host. A read-only socket mount still permits API requests. |
+| [journald driver](https://docs.docker.com/engine/logging/drivers/journald/) (used here) | No socket or daemon directory. Reuse journal cursors and the unprivileged watcher. System journal membership exposes the **entire journal**, including unrelated private messages. Filtering grants no isolation. |
+
+Have the operator create the container with `--log-driver=journald` and supply its full ID.
+Icebase also requires the journal's [trusted fields](https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html)
+`_SYSTEMD_UNIT=docker.service` and `_COMM=dockerd`. Other daemon units are unsupported.
+Both `CONTAINER_ID_FULL` and the 12-character `CONTAINER_ID` must match.
+[Moby](https://github.com/moby/moby/blob/master/daemon/logger/journald/journald.go) can overwrite
+built-in fields with selected labels or environment variables. On every container, avoid
+logging attributes whose normalized names collide with reserved fields such as `CONTAINER_ID`,
+`CONTAINER_ID_FULL` or `CONTAINER_PARTIAL_*`. Overwriting both IDs can still misroute output.
+Generic journal and Rust unit inputs skip records carrying `CONTAINER_ID_FULL`, even for
+system errors. This keeps container stderr out of the generic preview and reports.
+Update the local setting after recreation. Replace the invented 64 lowercase hex digits below.
+
+```toml
+  { origin = "worker", source = "docker", container = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", parser = "rust" },
+```
+
+Use one of `php`, `nginx`, `rust`, `text`, `mysql` or `redis` as `parser`. Both stdout and stderr
+go through that parser, including its warning, location and ignore rules. Journal priority does
+not decide severity. Use one complete line per message. Keep messages under about 4 KiB.
+[journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) replaces
+large fields with JSON null. Icebase keeps the cursor and counts an omitted message as a loss
+only for the matching container. It discards [Docker fragments](https://github.com/moby/moby/blob/master/daemon/logger/journald/journald.go)
+independently and counts one loss when ordinal 1 arrives, even if the message was omitted.
+These losses are saved with the cursor and do not discard a pending error. Traffic from
+other containers does not extend the two-second wait for more lines. Reports
+say `docker` and use your origin. Container IDs, journal fields and cursors stay local.
+
+The same journal reader also checks kernel OOM records naming that Docker cgroup and explicit
+death or forced-stop messages from dockerd in docker.service naming the full ID. These produce
+fixed errors. This is best effort. A forced stop need not be a crash. Normal exits, silent
+deaths and kills without a matching record are invisible. Journal retention can leave gaps.
+
+### Files inside a container
+
+If a program writes only to files inside a container without a log volume, run `icebase watch`
+inside it as a dedicated unprivileged user. Give that user read access only to those logs,
+including replacements, and a private working directory for its settings, key and `.icewatch`
+state. Use persistent storage for state if the container can be recreated. Run `watch --check`
+as that user first. The logging driver can stay unchanged.
+
+A trusted host service can supervise [`docker exec`](https://docs.docker.com/reference/cli/docker/container/exec/)
+with `--user` and `--workdir`. Keep it attached and retry when the container restarts.
+Only the host service needs Docker access, which grants host root with a rootful daemon.
+Never give the watcher the socket. Alternatively, bind-mount a dedicated log directory
+and let an unprivileged host watcher read it.
+
+Icebase refuses root to limit what a misconfigured watcher can read. It rejects symlink
+components such as [`/proc/<pid>/root`](https://man7.org/linux/man-pages/man5/proc_pid_root.5.html).
+A restart can leave an open descriptor on the old file, and a reused PID can point at
+another workload.
+
+## Amazon RDS
+
+Run a separate scheduled job with the [AWS CLI](https://docs.aws.amazon.com/cli/latest/reference/rds/download-db-log-file-portion.html).
+Icebase needs no AWS credentials. Grant the job only `rds:DownloadDBLogFilePortion` on the
+specific DB instance ARN. Add `rds:DescribeDBLogFiles` only if discovering rotated names.
+[RDS IAM permissions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonrds.html)
+scope access to the instance, **not an individual file**. Restrict the job to the engine's
+error log by exact name. Never fetch general or slow logs.
+
+```sh
+aws rds download-db-log-file-portion --db-instance-identifier "$INSTANCE" \
+  --log-file-name "$ERROR_LOG" --starting-token 0 --output json
+```
+
+```toml
+  { origin = "managed", source = "mysql", file = "engine.log", snapshot = "yes" },
+```
+
+Start with an empty private file and let the watcher mark EOF. Serialize runs. Decode
+`LogFileData` locally, keep only LF-terminated lines and verify the previous download is an
+exact prefix. Append only the new suffix, or write the entire cumulative file to a private
+sibling, sync and rename it over the watched file. Publish only successful downloads. Keep
+a durable position per remote log generation and reconcile it with the local file before
+retrying. On remote rotation finish the old generation and extend the same local history.
+Stop on unexpected overlap or a changed prefix. Never append the whole download again.
+
+With `snapshot = "yes"` the saved byte offset survives replacement and restart. A shorter
+file is unavailable until restored. Icebase relies on the job to preserve every previous
+byte. It cannot distinguish overlapping windows from genuinely repeated errors. Each new
+line counts once, even if identical to its predecessor. Normal file rotation uses the default
+`snapshot = "no"`. Delivery retries still have the limits below.
 
 ## Keep words, mask values
 
@@ -87,7 +201,7 @@ separately. Scan the full message before cutting it.
    and unmatched tails, URLs, emails, addresses, host names, paths, cookies,
    bearer tokens, opaque tokens and values after `key=`. Keep safe keys.
    Mask values after token and password labels even without equals.
-3. Mask signed and decimal numbers, hex, UUIDs, words mixing letters and digits
+3. Keep a complete `MY-` code with six digits for mysql or docker. Mask signed and decimal numbers, hex, UUIDs, words mixing letters and digits
    and words over 24 characters. Keep other letters including non-ASCII,
    ordinary punctuation and word order. Treat ambiguous hex-only words like
    “dead” as words unless marked as hex. Mask unknown structured values.
@@ -141,9 +255,9 @@ ones with 413 and missing or wrong credentials with 401. Rate-limit per app, ret
 | report_type | string `log` |
 | platform | registered logs app id, 1–32 ASCII bytes, lowercase letter then lowercase letters, digits, underscore or hyphen, excluding all, unknown, other and default |
 | origin | required input name, 1–40 ASCII letters, digits, underscores or hyphens |
-| source | string `php`, `nginx`, `rust`, `journal` or `text` |
+| source | string `php`, `nginx`, `rust`, `journal`, `text`, `mysql`, `redis` or `docker` |
 | level | string `error` or `warning`, text only accepts error |
-| location | optional string, 1–120 bytes, PHP or Rust only |
+| location | optional string, 1–120 bytes, PHP or Rust, including inside Docker |
 | template | optional string, 1–200 bytes, reject if the shared scrubber changes it |
 | count | integer 1–1,000,000, split larger totals |
 | batch_id | string, 32 lowercase hex characters from 16 random bytes, reuse on retry |
@@ -173,7 +287,9 @@ without the final file line. Use empty strings for absent fields. Keep the line 
   Never unpack gzip. Resume journal reads after the saved cursor. If the inode
   or cursor is gone, show a gap per origin and continue automatically from
   the current file's start or oldest available journal record. Retry unavailable
-  inputs independently. Show gaps locally in status and check output. A truncate and refill between polls can go undetected.
+  inputs independently. Show gaps locally in status and check output.
+  A truncate and refill between polls can go undetected. On rotation, writes to the
+  old descriptor after Icebase observes EOF and switches files can be lost.
 * Keep one private text snapshot (4 MiB maximum, 64 inputs) with positions,
   cursors, gap and loss counters and up to 1,000 waiting batches including
   the in-flight one. Checkpoint only complete entries together with their

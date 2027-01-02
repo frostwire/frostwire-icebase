@@ -1,5 +1,6 @@
 UNRELEASED
 
+  - icebase watch can follow MySQL and MariaDB error logs, Redis and Valkey logs, and Docker output in the Linux journal without access to the Docker socket.
   - Show issues with the most reports first in the inbox or through MCP. Newest stays the default.
 
 1.3.0 2027-01-01

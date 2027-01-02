@@ -70,4 +70,16 @@ with tempfile.TemporaryDirectory() as folder, receiver(folder) as c:
     equal(listing(c)[0]["template"], hostile)
     c.at(93601)
     equal(listing(c), [])
+    c.login()
+    tools = c.rpc("tools/list")["tools"]
+    schema = next(t["inputSchema"] for t in tools if t["name"] == "list_issues")
+    for source in ("mysql", "redis", "docker"):
+        batch = dict(worker, source=source, batch_id=secrets.token_hex(16),
+                     template="MY-010584" if source == "mysql" else "Save failed")
+        del batch["location"]
+        c.post(batch, headers=AUTH)
+        [result] = listing(c, source=source)
+        equal(result["title"], f"worker / {source} / error: {batch['template']}")
+        contains(c.page("?source=" + source), f'value="{source}"', batch["template"])
+        assert source in schema["properties"]["source"]["enum"]
 print("PASS log views")

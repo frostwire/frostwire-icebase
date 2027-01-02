@@ -419,6 +419,199 @@ def replaced_inputs():
     run("watch", "--check")
 
 
+def databases():
+    setup()
+    os.environ["PATH"] = str(Path.cwd())
+    configure('{ origin = "db", source = "mysql", file = "example.log", snapshot = "yes" },')
+    row = "2027-01-02T03:04:05.678901Z 12 [ERROR] [MY-010584] [Repl] user private host secret database vault CALL charge(192.0.2.1)\n"
+    LOG.write_text(row + row.replace("[ERROR]", "[Warning]"))
+    preview = run("watch", "--check")
+    assert preview.count(b"MY-010584") == 1
+
+    def caught_up():
+        if not STATE.exists():
+            return False
+        p = state()["positions"][0]
+        return (p["inode"], p["offset"]) == (LOG.stat().st_ino, LOG.stat().st_size)
+
+    start()
+    until(caught_up)
+    with LOG.open("a") as f:
+        f.write(row)
+    until(caught_up)
+    tmp = Path("snapshot")
+    for offline, extra in [(False, ""), (False, row), (True, row)]:
+        if offline:
+            crash()
+        tmp.write_text(LOG.read_text() + extra)
+        tmp.replace(LOG)
+        if offline:
+            start()
+        until(caught_up)
+    crash()
+    assert sum(b["count"] for b in state()["queue"]) == 3
+    assert state()["positions"][0]["gaps"] == 0
+    for private in [b"private", b"secret", b"vault", b"charge", b"192.0.2.1", b"CALL"]:
+        assert private not in preview + STATE.read_bytes()
+    # A normal rotation has different contents and starts from byte zero.
+    configure('{ origin = "db", source = "mysql", file = "example.log" },')
+    LOG.rename("previous.log")
+    LOG.write_text(row.replace("010584", "010585"))
+    start()
+    until(caught_up)
+    crash()
+    assert state()["queue"][-1]["template"] == "MY-010585"
+    with LOG.open("a") as f:
+        f.write(row.replace("[ERROR]", "[Warning]"))
+    configure('{ origin = "db", source = "mysql", file = "example.log", warnings = "yes", words = "no" },')
+    preview = run("watch", "--check")
+    assert b"template" not in preview and preview.count(b'"warning"') == 1
+    configure('{ origin = "cache", source = "redis", file = "example.log" },')
+    h = "123:M 02 Jan 2027 03:04:05.678 # "
+    LOG.write_text(h + "WARNING private\n" + h + "MISCONF private\n" +
+                   h + "Short write while writing to the AOF file: (nwritten=2, expected=9)\n")
+    preview = run("watch", "--check")
+    assert b"private" not in preview and preview.count(b'"report_type"') == 2 and b"Save failed" in preview
+    LOG.write_text(h + "Can't open or create append-only dir private: denied\n")
+    preview = run("watch", "--check")
+    assert b"Save failed" in preview and b"private" not in preview, preview
+
+
+def docker():
+    setup()
+    os.environ["PATH"] = str(Path.cwd())
+    ident = "a"*64
+    spec = '{ origin = "box", source = "docker", container = "' + ident + '", parser = "php" },'
+    for bad in [spec.replace(ident, "--follow"), spec.replace("php", "docker"), spec.replace("php", "journal")]:
+        configure(bad)
+        run("watch", "--check", ok=False)
+    helper("journalctl", r"""
+assert "CONTAINER_ID_FULL=" + "a"*64 in sys.argv
+assert "_TRANSPORT=kernel" in sys.argv and "_SYSTEMD_UNIT=docker.service" in sys.argv
+print(Path("records").read_text(),end="")
+""")
+    for parser, msg, expected in [
+        ("php", "PHP Fatal error: broken password=private in /demo/lib/test.php:5", "broken"),
+        ("rust", '{"level":"ERROR","message":"broken token=private"}', "broken"),
+        ("text", "ERROR broken token=private", "broken"),
+        ("nginx", "2027/01/02 12:00:00 [error] 1#1: broken, client: private", "broken"),
+        ("mysql", "2027-01-02  3:04:05 12 [ERROR] [MY-010584] private", "MY-010584"),
+        ("redis", "123:M 02 Jan 2027 03:04:05.678 # MISCONF private", "MISCONF"),
+    ]:
+        configure(spec.replace("php", parser))
+        row = dict(CONTAINER_ID_FULL=ident, CONTAINER_ID=ident[:12], MESSAGE=msg, PRIORITY="6",
+                   _SYSTEMD_UNIT="docker.service", _COMM="dockerd")
+        rows = [row, dict(row, CONTAINER_PARTIAL_MESSAGE="true", CONTAINER_PARTIAL_ORDINAL="1"),
+                dict(row, CONTAINER_ID_FULL="b"*64), dict(row, MESSAGE="ERROR private\nERROR private"),
+                dict(_TRANSPORT="kernel", MESSAGE=f"oom-kill:task_memcg=/system.slice/docker-{ident}.scope,task=private"),
+                dict(_SYSTEMD_UNIT="docker.service", _COMM="dockerd", MESSAGE=f"msg=\"Container failed to exit within 10s of signal 15 - using the force\" container={ident}"),
+                dict(_SYSTEMD_UNIT="docker.service", _COMM="dockerd", MESSAGE=f"Container died container={ident}"),
+                dict(_TRANSPORT="kernel", MESSAGE="Out of memory: Killed process private")]
+        Path("records").write_text('{"MESSAGE":"ERROR private","MESSAGE":"ERROR private"}\n' +
+                                   "".join(json.dumps(dict(r, __CURSOR=str(i)))+"\n" for i,r in enumerate(rows)))
+        preview = run("watch", "--check")
+        assert b"private" not in preview and ident.encode() not in preview
+        assert preview.count(b'"source":"docker"') == 4 and b"lost=1" in preview, preview
+        assert b"Container died" in preview
+        assert expected.encode() in preview and b"Out of memory" in preview and b"Forced stop" in preview
+
+
+def journal_privacy():
+    setup()
+    os.environ["PATH"] = str(Path.cwd())
+    ident = "a"*64
+    spec = '{ origin = "box", source = "docker", container = "' + ident + '", parser = "text" },'
+    helper("journalctl", r"""
+fields = next(a.split("=")[1].split(",") for a in sys.argv if a.startswith("--output-fields="))
+rows = json.loads(Path("records").read_text())
+for row in rows:
+    if "--priority=err" in sys.argv and row["PRIORITY"] != "3":
+        continue
+    print(json.dumps({k:v for k,v in row.items() if k in fields or k == "__CURSOR"}), flush=True)
+""")
+    row = dict(CONTAINER_ID_FULL=ident, CONTAINER_ID=ident[:12], PRIORITY="3", _SYSTEMD_UNIT="docker.service", _COMM="dockerd",
+               MESSAGE="2027-01-02  3:04:05 12 [ERROR] [MY-010584] private CALL charge()")
+    def check(rows):
+        Path("records").write_text(json.dumps([dict(r, __CURSOR=str(i)) for i,r in enumerate(rows)]))
+        return run("watch", "--check")
+
+    configure(spec.replace("text", "mysql") + '{ origin = "system", source = "journal", system = "yes" },')
+    preview = check([row, dict(PRIORITY="3", MESSAGE="disk failed")])
+    assert b"charge" not in preview and b"private" not in preview and b"disk failed" in preview and b"MY-010584" in preview
+    configure(spec)
+    forged = dict(row, MESSAGE="ERROR private")
+    assert b"private" not in check([dict(forged, _COMM="other"), dict(forged, _SYSTEMD_UNIT="other.service")])
+    missing = forged.copy()
+    del missing["CONTAINER_ID"]
+    assert b"private" not in check([missing, dict(forged, CONTAINER_ID="b"*12)])
+    first = dict(forged, PRIORITY="6", CONTAINER_PARTIAL_ID="piece", CONTAINER_PARTIAL_MESSAGE="true",
+                 CONTAINER_PARTIAL_ORDINAL="1", CONTAINER_PARTIAL_LAST="false")
+    last = dict(forged, PRIORITY="6", CONTAINER_PARTIAL_ID="piece", CONTAINER_PARTIAL_ORDINAL="3",
+                CONTAINER_PARTIAL_LAST="true")
+    host = dict(_TRANSPORT="kernel", MESSAGE=f"oom-kill:task_memcg=/docker/{ident},task=private")
+    preview = check([first, dict(row, MESSAGE="ERROR intact"), dict(first, CONTAINER_PARTIAL_ORDINAL="2"),
+                     host, last, dict(first, CONTAINER_PARTIAL_ID="second"), dict(last, CONTAINER_PARTIAL_ID="second")])
+    assert b"intact" in preview and b"private" not in preview and b"lost=2" in preview and b"Out of memory" in preview
+    assert b"private" not in check([last])
+
+    omitted = dict(row, MESSAGE=None)
+    trace = dict(row, MESSAGE="Traceback (most recent call last):")
+    panic = dict(row, MESSAGE="thread 'main' panicked at src/x.rs:10:5:")
+    for gap in (omitted, first, last):
+        configure(spec)
+        python = check([trace, gap, dict(row, MESSAGE="ERROR independent")])
+        configure(spec.replace("text", "rust"))
+        rust = check([panic, gap, dict(row, MESSAGE="unrelated detail")])
+        assert b"independent" in python, python
+        assert b"panicked" in rust and b"unrelated detail" not in rust, rust
+
+    configure(spec.replace("text", "php"))
+    fatal = dict(row, MESSAGE="PHP Fatal error: intact password=private")
+    php = check([fatal, omitted, omitted])
+    configure(spec.replace("text", "redis"))
+    redis = check([dict(row, MESSAGE="=== REDIS BUG REPORT START ==="), first, last,
+                   dict(row, MESSAGE="123:M 02 Jan 2027 03:04:05.678 # Crashed by signal"),
+                   dict(row, MESSAGE="=== REDIS BUG REPORT END ===")])
+    assert b"private" not in php + redis
+    assert b"intact" in php and b"lost=2" in php, php
+    assert redis.count(b"Crash report") == 1 and b"lost=1" in redis, redis
+
+
+def journal_tail():
+    setup()
+    os.environ["PATH"] = str(Path.cwd())
+    configure('{ origin = "box", source = "docker", container = "' + "a"*64 + '", parser = "text" },')
+    helper("journalctl", r"""
+if "--follow" in sys.argv:
+    if "--after-cursor=end" in sys.argv:
+        Path("resumed").touch()
+    else:
+        assert "--after-cursor=tail" in sys.argv
+        # journalctl normally replaces large fields with null. --all expands binary data.
+        body = [255]*16384 if "--all" in sys.argv else None
+        row = dict(MESSAGE=body, _SYSTEMD_UNIT="docker.service", _COMM="dockerd",
+                   CONTAINER_ID_FULL="a"*64, CONTAINER_ID="a"*12)
+        for record in [dict(row, CONTAINER_ID_FULL="b"*64, CONTAINER_ID="b"*12, __CURSOR="other"),
+                       dict(row, __CURSOR="whole"),
+                       dict(row, CONTAINER_PARTIAL_ORDINAL="1", __CURSOR="first"),
+                       dict(row, CONTAINER_PARTIAL_ORDINAL="2", __CURSOR="end")]:
+            print(json.dumps(record), flush=True)
+    time.sleep(30)
+else:
+    assert not any("MESSAGE" in a for a in sys.argv)
+    print(json.dumps({"__CURSOR":"end" if "--cursor=end" in sys.argv else "tail"}))
+""")
+    start()
+    until(lambda: STATE.exists() and state()["positions"][0]["cursor"] == "end")
+    crash()
+    p = state()["positions"][0]
+    assert (p["lost"], p["cursor"]) == (2, "end"), p
+    start()
+    until(lambda: Path("resumed").exists())
+    crash()
+    assert state()["positions"][0]["lost"] == 2
+
+
 def main():
     if os.geteuid() == 0:
         run("watch", "init", ok=False)
@@ -438,12 +631,13 @@ def main():
     replaced_inputs()
 
 
-with tempfile.TemporaryDirectory() as folder:
-    os.chdir(Path(folder).resolve())
-    worker = None
-    try:
-        main()
-    finally:
-        if worker and worker.poll() is None:
-            crash()
+for case in ([docker, journal_privacy, journal_tail, databases, main] if os.geteuid() else [main]):
+    with tempfile.TemporaryDirectory() as folder:
+        os.chdir(Path(folder).resolve())
+        worker = None
+        try:
+            case()
+        finally:
+            if worker and worker.poll() is None:
+                crash()
 print("PASS watch")

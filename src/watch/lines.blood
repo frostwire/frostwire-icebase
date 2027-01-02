@@ -7,6 +7,8 @@ fn log_line(source: str, line: [u8]) -> LogLine {
     let s = text.trim()
     if s=="" { return LogLine { kind:"blank" } }
     match source {
+        "mysql" => mysql_line(s)
+        "redis" => redis_line(s)
         "php" => php_line(s,true)
         "nginx" => nginx_line(s)
         "text" => text_line(s,begins(text," \t"))
@@ -19,7 +21,7 @@ fn log_line(source: str, line: [u8]) -> LogLine {
 fn log_header(kind: str, source: str, level: str, message: str, site: str) -> LogLine {
     let location = if log_location(source,site) { site.clone() } else { "" }
     LogLine { kind:kind.clone(), event:LogEvent { source:source.clone(), level:level.clone(),
-        template:log_scrub(message), location } }
+        template:log_template(source,message), location } }
 }
 
 priv fn last_pair(s: str, sep: str) -> std.text.Pair {
@@ -75,7 +77,7 @@ priv fn php_line(raw: str, outer: bool) -> LogLine {
     let php = s.starts_with("PHP ")
     if php { s=s[4..s.len()].trim() }
     if s.starts_with("Stack trace:") || s.starts_with("#") { return LogLine { kind:"stack" } }
-    if s.starts_with("thrown in ") { return php_message("thrown","error",s[7..s.len()]) }
+    if s.starts_with("thrown in ") { return php_message("thrown","error",s[7..s.len()].clone()) }
     for prefix in ["WordPress database error","Error en la base de datos de WordPress","Error de la base de datos de WordPress"] {
         if s.starts_with(prefix) {
             let msg = s[prefix.len()..s.len()].trim()

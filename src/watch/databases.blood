@@ -1,0 +1,75 @@
+namespace icebase
+
+// Match ASCII before slicing. A hostile byte sequence may decode to several bytes per character.
+priv fn log_stamp(s: str, pattern: str) -> bool {
+    if s.len()!=pattern.len() { return false }
+    for i in 0..pattern.len() {
+        if pattern.byte(i)==48 {
+            if s.byte(i)<48 || s.byte(i)>57 { return false }
+        } else if s.byte(i)!=pattern.byte(i) { return false }
+    }
+    true
+}
+
+// Database diagnostics can contain arbitrary SQL and unquoted names. Only emit
+// fixed labels and the server's six-digit error identifier.
+fn mysql_line(s: str) -> LogLine {
+    let first = split_first(s," ")
+    let rest = first.after.trim()
+    if log_stamp(first.before,"0000-00-00") {
+        let time = split_first(rest," ")
+        if !log_stamp(time.before,"0:00:00") && !log_stamp(time.before,"00:00:00") { return LogLine {} }
+        rest=time.after.trim()
+    } else if !log_stamp(first.before,"0000-00-00T00:00:00.000000Z")
+        && !log_stamp(first.before,"0000-00-00T00:00:00Z")
+        && !log_stamp(first.before,"0000-00-00T00:00:00.000000+00:00")
+        && !log_stamp(first.before,"0000-00-00T00:00:00.000000-00:00") { return LogLine {} }
+    let thread = split_first(rest," ")
+    if !fits(thread.before,20,DIGITS) { return LogLine {} }
+    let tag = split_first(thread.after.trim()," ")
+    if !one(tag.before,"[ERROR] [Warning] [WARNING]") { return LogLine {} }
+    let level = if tag.before=="[ERROR]" { "error" } else { "warning" }
+    let message = tag.after.trim()
+    let code = split_first(message," ").before
+    let label = "Database $level"
+    if log_stamp(code,"[MY-000000]") { label=code[1..10].clone() }
+    else if message.starts_with("Access denied") { label="Access denied" }
+    else if message.starts_with("Aborted connection") { label="Aborted connection" }
+    else if message.starts_with("Unknown database") { label="Unknown database" }
+    else if message.starts_with("Too many connections") { label="Too many connections" }
+    log_header("single","mysql",level,label,"")
+}
+
+priv fn redis_message(s: str) -> LogLine {
+    let m = std.text.ascii_lower_str(s)
+    if m.contains("bug report end") { return LogLine { kind:"redis_end" } }
+    if m.contains("bug report start") || m.contains("crashed by signal") || m.contains("assertion failed")
+        || m.contains("software failure") {
+        return log_header("redis_crash","redis","error","Crash report","")
+    }
+    let label = ""
+    if m.contains("misconf") { label="MISCONF" }
+    else if m.contains("out of memory") || m.contains("out-of-memory") || m.starts_with("oom ")
+        || m.contains("can't allocate memory") || m.contains("cannot allocate memory") { label="Out of memory" }
+    else if m.contains("bind failed") || m.contains("failed to bind") || m.contains("bind:")
+        || m.contains("failed listening") || m.contains("could not create server") { label="Bind failed" }
+    else if (m.contains("sav") || m.contains("rdb") || m.contains("append only") || m.contains("append-only") || m.contains("aof"))
+        && (m.contains("error") || m.contains("fail") || m.contains("can't") || m.contains("terminated by signal")
+            || m.contains("short write") || m.contains("unable") || m.contains("cannot") || m.contains("no space")) { label="Save failed" }
+    if label=="" { return log_header("single","redis","warning","Server warning","") }
+    log_header("single","redis","error",label,"")
+}
+
+fn redis_line(s: str) -> LogLine {
+    // The crash banners can be written directly, without the usual prefix.
+    if s.starts_with("=== REDIS BUG REPORT ") || s.starts_with("=== VALKEY BUG REPORT ") { return redis_message(s) }
+    let prefix = split_first(s," # ")
+    if prefix.after=="" || prefix.before.len()>64 { return LogLine {} }
+    let parts = prefix.before.split(" ")
+    if parts.len()!=5 { return LogLine {} }
+    let pid = split_first(parts[0],":")
+    if !fits(pid.before,20,DIGITS) || !one(pid.after,"M S C X") || !log_stamp(parts[1],"00")
+        || !one(parts[2],"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec")
+        || !log_stamp(parts[3],"0000") || !log_stamp(parts[4],"00:00:00.000") { return LogLine {} }
+    redis_message(prefix.after)
+}

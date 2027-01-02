@@ -242,3 +242,52 @@ test "parse logs joined FastCGI messages" {
     fixture("nginx","$head$first; PHP message: PHP Warning: hidden","bad value","","error")
     fixture("text","worker’s “ERROR hidden” ERROR disk full","disk full","","error")
 }
+
+test "mysql only error headers and fixed diagnostics" {
+    let head = "2027-01-02T03:04:05.678901Z 12 "
+    fixture("mysql","${head}[ERROR] [MY-010584] [Repl] user hidden host hidden SELECT hidden FROM hidden","MY-010584","","error")
+    fixture("mysql","2027-01-02  3:04:05 12 [Warning] Access denied for user hidden@hidden","Access denied","","warning")
+    fixture("mysql","2027-01-02 13:04:05 0 [ERROR] [MY-010584hidden] CALL hidden()","Database error","","error")
+    for tail in ["[Note] hidden","[System] hidden","Query SELECT '[ERROR]'","Connect hidden","[ERRORX] hidden"] {
+        assert parsed("mysql","$head$tail").event.source==""
+    }
+    for s in ["# Query_time: 1","SELECT '[ERROR] hidden'","[ERROR] hidden","éééééééééééééééééé [ERROR] hidden"] {
+        assert parsed("mysql",s).event.source==""
+    }
+}
+
+test "redis and valkey diagnostics" {
+    let h = "123:M 02 Jan 2027 03:04:05.678 # "
+    fixture("redis","${h}Background saving error hidden","Save failed","","error")
+    fixture("redis","${h}Out Of Memory allocating hidden","Out of memory","","error")
+    fixture("redis","${h}MISCONF hidden","MISCONF","","error")
+    fixture("redis","${h}Warning: Could not create server TCP listening socket hidden: bind: Address already in use","Bind failed","","error")
+    fixture("redis","${h}WARNING hidden","Server warning","","warning")
+    fixture("redis","=== VALKEY BUG REPORT START: Cut ===\n${h}Valkey crashed by signal: 11\n${h}MISCONF hidden\n=== VALKEY BUG REPORT END ===","Crash report","","error")
+    assert parsed("redis","123:M 02 Jan 2027 03:04:05.678 * MISCONF hidden").event.source==""
+}
+
+test "busy journal flushes an idle error and commits the unrelated cursor" {
+    provide { std.sys.Host, Native } {
+        let input = WatchInput { origin:"box", source:"docker", container:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            parser:"php", file:"", unit:"", snapshot:false, warnings:false, words:true, ignore:[] }
+        let s = empty_watch("news")
+        s.positions.push(WatchPosition { origin:"box", source:"docker" })
+        let t = WatchTick { state:move s, index:std.Map.new<str,u64>() }
+        let r = WatchReader { bytes:std.bytes.Bytes.new(), preview:[], check:false }
+        provide { std.sys.Clock.Test } {
+            let tags = r#""_SYSTEMD_UNIT":"docker.service","_COMM":"dockerd","CONTAINER_ID":"aaaaaaaaaaaa","CONTAINER_ID_FULL":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa""#
+            let fatal = "{\"__CURSOR\":\"first\",$tags,\"MESSAGE\":\"PHP Fatal error: broken\"}\n"
+            watch_chunk(mut t,mut r,0,input,std.bytes.of_str(fatal))
+            assert r.frame.kind=="php" && t.state.positions[0].cursor==""
+            std.sys.Clock.Test.advance(std.time.Duration { ns:1000000000 })
+            watch_chunk(mut t,mut r,0,input,std.bytes.of_str("{\"__CURSOR\":\"gap\",$tags,\"MESSAGE\":null}\n"))
+            assert t.state.positions[0].lost==0 && t.state.positions[0].cursor==""
+            std.sys.Clock.Test.advance(std.time.Duration { ns:1000000000 })
+            watch_chunk(mut t,mut r,0,input,b"{\"__CURSOR\":\"other\",\"CONTAINER_ID_FULL\":\"other\"}\n")
+            assert t.state.positions[0].cursor=="other" && t.state.positions[0].lost==1
+            assert t.state.queue.len()==1 && t.state.queue[0].template=="broken"
+        }
+        watch_dispose(move r)
+    }
+}

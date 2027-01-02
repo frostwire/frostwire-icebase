@@ -41,6 +41,16 @@ priv fn continue_log(frame: LogFrame, line: LogLine) -> LogStep {
 // multiline entry. Emit it at the following boundary or on idle.
 fn log_step(frame: LogFrame, line: LogLine, idle: bool) -> LogStep {
     if idle { return finish_log(frame) }
+    if line.kind=="host" {
+        let step = finish_log(frame)
+        if step.event.is_none() { step.event=.Some(line.event.clone()) }
+        else { step.frame=LogFrame { kind:"single", event:line.event.clone(), lines:1 } }
+        return step
+    }
+    if frame.kind=="redis_crash" {
+        if line.kind=="redis_end" { return finish_log(frame) }
+        return continue_log(frame,line)
+    }
     if line.lost {
         if line.kind!="cut" && frame.lines>0 && frame.kind!="single" { return continue_log(frame,line) }
         let step = finish_log(frame)
@@ -59,7 +69,7 @@ fn log_step(frame: LogFrame, line: LogLine, idle: bool) -> LogStep {
         step.event=.Some(line.event.clone())
         return step
     }
-    if one(line.kind,"php panic trace single") {
+    if one(line.kind,"php panic trace single redis_crash") {
         step.frame=LogFrame { kind:line.kind.clone(), event:line.event.clone(), lines:1 }
     }
     step

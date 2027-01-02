@@ -1,6 +1,6 @@
 namespace icebase
 
-const LOG_SOURCES: str = "php nginx rust journal text"
+const LOG_SOURCES: str = "php nginx rust journal text mysql redis docker"
 const LOG_LINE_BYTES: u64 = 65536
 const LOG_ENTRY_LINES: u64 = 100
 const LOG_MAX_COUNT: i64 = 1000000
@@ -35,6 +35,7 @@ struct LogDecision { offset: u64 = 0, gap: bool = false, rotated: bool = false }
 struct LogCount { kept: i64 = 0, lost: i64 = 0 }
 
 fn log_location(source: str, value: str) -> bool {
+    if source=="docker" { return log_location("php",value) || log_location("rust",value) }
     if value=="" || value.len()>120 || !one(source,"php rust") { return false }
     if source=="rust" && !value.contains("/") {
         for part in value.split("::") {

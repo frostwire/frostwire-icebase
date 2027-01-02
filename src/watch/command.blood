@@ -14,6 +14,7 @@ input = [
 
 struct WatchInput {
     origin: str, source: str, file: str, unit: str
+    parser: str, container: str, snapshot: bool
     warnings: bool, words: bool, ignore: Vec<str>
 }
 struct WatchSettings { platform: str, url: str, key_file: str, inputs: Vec<WatchInput> }
@@ -56,13 +57,22 @@ fn watch_input(values: std.Map<str,str>, move ignore: Vec<str>) -> Option<WatchI
     let warnings = values.get("warnings") ?? "no"
     let words = values.get("words") ?? "yes"
     if !fits(origin,40,"$WORD-") || !one(source,LOG_SOURCES) || !one(warnings,"yes no") || !one(words,"yes no") { return .None }
-    if file!="" {
+    let parser = values.get("parser") ?? source.clone()
+    let container = values.get("container") ?? ""
+    let snapshot = values.get("snapshot") ?? "no"
+    if values.contains("snapshot") && (source!="mysql" || !one(snapshot,"yes no")) { return .None }
+    if source!="docker" && (values.contains("parser") || container!="") { return .None }
+    if source=="docker" {
+        if file!="" || unit!="" || system!="" || checked_digest(container)=="" || !one(parser,LOG_SOURCES)
+            || one(parser,"journal docker") { return .None }
+    } else if file!="" {
         if source=="journal" || unit!="" || system!="" || file.ends_with(".gz") { return .None }
     } else if system!="" {
         if system!="yes" || unit!="" || source!="journal" { return .None }
     } else if !one(source,"journal rust") || !fits(unit,255,"$WORD.@-") || unit.starts_with("-") { return .None }
-    if source=="nginx" && !values.contains("ignore") { ignore.push("access forbidden by rule") }
+    if parser=="nginx" && !values.contains("ignore") { ignore.push("access forbidden by rule") }
     .Some(WatchInput { origin: move origin, source: move source, file: move file, unit: move unit,
+        parser: move parser, container: move container, snapshot: snapshot=="yes",
         warnings: warnings=="yes", words: words=="yes", ignore: move ignore })
 }
 
@@ -93,7 +103,7 @@ fn watch_settings(text: str) -> Option<WatchSettings> {
             let ignore = Vec.new<str>()
             while (t.get(i) ?? "")!="}" {
                 let name = t.get(i) ?? return .None
-                if !one(name,"origin source file unit system warnings words ignore") || values.contains(name)
+                if !one(name,"origin source file unit system warnings words ignore parser container snapshot") || values.contains(name)
                     || (t.get(i+1) ?? "")!="=" { return .None }
                 i+=2
                 if name=="ignore" {

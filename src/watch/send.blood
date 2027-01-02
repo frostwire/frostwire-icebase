@@ -107,24 +107,35 @@ fn watch_run(config: WatchSettings, move s: WatchState, check: bool) -> u8 needs
         deliver(mut t,config,mut delay,mut next)
         if !t.busy { std.sys.Clock.sleep(std.time.Duration { ns: 100000000 }) }
     }
-    for r in move readers {
-        let WatchReader { fd, child, .. } = move r
-        if move fd is .Some(f) { std.sys.Fs.close_quiet(move f) }
-        if move child is .Some(c) { std.sys.IoChild.abort(move c) }
-    }
+    for r in move readers { watch_dispose(move r) }
     result
 }
 
-fn journal_args(input: WatchInput) -> Vec<str> {
-    let args: Vec<str> = ["--output=json","--no-pager","--output-fields=MESSAGE,PRIORITY"]
-    args.push(if input.unit=="" { "--priority=err" } else { "--unit=${input.unit}" })
+fn watch_dispose(move r: WatchReader) needs { std.sys.Host } {
+    let WatchReader { fd, child, .. } = move r
+    if move fd is .Some(f) { std.sys.Fs.close_quiet(move f) }
+    if move child is .Some(c) { std.sys.IoChild.abort(move c) }
+}
+
+fn journal_args(input: WatchInput, probe: bool) -> Vec<str> {
+    // Keep the same matches, but never expand a binary MESSAGE just to seek.
+    let fields = if probe { "__CURSOR" } else if input.source=="docker" {
+        "MESSAGE,CONTAINER_ID,CONTAINER_ID_FULL,CONTAINER_PARTIAL_MESSAGE,CONTAINER_PARTIAL_ID,CONTAINER_PARTIAL_ORDINAL,CONTAINER_PARTIAL_LAST,_TRANSPORT,_SYSTEMD_UNIT,_COMM"
+    } else { "MESSAGE,PRIORITY,CONTAINER_ID_FULL" }
+    let args: Vec<str> = ["--output=json","--no-pager","--output-fields=$fields"]
+    if input.source=="docker" {
+        // Keep journalctl’s default field limit. A null MESSAGE leaves IDs and cursor intact.
+        for term in ["CONTAINER_ID_FULL=${input.container}","+","_TRANSPORT=kernel","+","_SYSTEMD_UNIT=docker.service","_COMM=dockerd"] {
+            args.push(term.clone())
+        }
+    } else { args.push(if input.unit=="" { "--priority=err" } else { "--unit=${input.unit}" }) }
     args
 }
 
 // journalctl can seek to a neighbouring record when the requested cursor expired.
 // Verify the inclusive result before asking for an exclusive follow.
 fn journal_probe(t: WatchTick, input: WatchInput, cursor: str) -> Option<str> needs { std.sys.Host } {
-    let args = journal_args(input)
+    let args = journal_args(input,true)
     args.push(if cursor=="" { "--lines=1" } else { "--cursor=$cursor" })
     let child = watch_spawn("journalctl",move args,false,3*WATCH_SECOND) ?? return .None
     let data = std.bytes.Bytes.new()
@@ -139,7 +150,7 @@ fn journal_probe(t: WatchTick, input: WatchInput, cursor: str) -> Option<str> ne
         }
         if std.bytes.find_byte_opt(data,10) is .Some(end) {
             if end>LOG_LINE_BYTES { break }
-            let row = log_line(input.source,data.view_of()[0..end])
+            let row = watch_record(input,data.view_of()[0..end])
             std.sys.IoChild.abort(move child)
             if !watch_cursor(row.cursor) { return .None }
             return .Some(move row.cursor)
@@ -150,7 +161,7 @@ fn journal_probe(t: WatchTick, input: WatchInput, cursor: str) -> Option<str> ne
 }
 
 fn journal_start(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) -> bool needs { std.sys.Host } {
-    let args = journal_args(input)
+    let args = journal_args(input,false)
     let cursor = t.state.positions[i].cursor.clone()
     if cursor!="" || (!r.check && t.state.positions[i].offset==0) {
         let actual = journal_probe(t,input,cursor) ?? return false
@@ -207,9 +218,7 @@ fn journal_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput)
         return false
     }
     if std.mem.replace(mut r.child,.Some(move child)) is .Some(old) { std.sys.IoChild.abort(move old) }
-    if n>0 {
-        watch_chunk(mut t,mut r,i,input,data.view_of())
-        t.busy=true
-    } else { watch_idle(mut t,mut r,i,input,false) }
+    watch_chunk(mut t,mut r,i,input,data.view_of())
+    if n>0 { t.busy=true }
     true
 }

@@ -70,7 +70,7 @@ fn log_resume(saved: LogPosition, seen: LogIdentity) -> LogDecision {
 
 struct WatchReader {
     fd: Option<std.os.Fd> = .None, child: Option<std.sys.IoChild> = .None,
-    end: u64 = 0, at: u64 = 0, complete: u64 = 0, cursor: str = "", idle: u64 = 0,
+    end: u64 = 0, at: u64 = 0, complete: u64 = 0, cursor: str = "", missing: i64 = 0, idle: u64 = 0,
     bytes: std.bytes.Bytes, oversize: bool = false, frame: LogFrame = LogFrame {},
     preview: Vec<str>, check: bool, available: bool = false, retry: u64 = 0
 }
@@ -82,6 +82,7 @@ fn watch_close(mut r: WatchReader) needs { std.sys.Host } {
     r.bytes.clear()
     r.oversize=false
     r.cursor=""
+    r.missing=0
     r.at=0
     r.complete=0
 }
@@ -90,11 +91,10 @@ struct WatchTick {
     state: WatchState, index: std.Map<str,u64>, dirty: bool = false, busy: bool = false
 }
 
-struct WatchResult { step: LogStep, cursor: str = "", ignored: bool = false }
+struct WatchResult { step: LogStep, ignored: bool = false }
 
 // One line, or the end of a quiet moment, through the parser and the settings of its input.
-fn watch_parse(input: WatchInput, frame: LogFrame, raw: [u8], oversize: bool, idle: bool) -> WatchResult {
-    let line = if idle { LogLine {} } else if oversize { LogLine { lost:true } } else { log_line(input.source,raw) }
+fn watch_parse(input: WatchInput, frame: LogFrame, line: LogLine, idle: bool) -> WatchResult {
     let step = log_step(frame,line,idle)
     let ignored = false
     if step.event is .Some(event) {
@@ -106,7 +106,7 @@ fn watch_parse(input: WatchInput, frame: LogFrame, raw: [u8], oversize: bool, id
         }
         step.event=move kept
     }
-    WatchResult { step: move step, cursor: line.cursor.clone(), ignored }
+    WatchResult { step: move step, ignored }
 }
 
 fn watch_emit(mut t: WatchTick, mut r: WatchReader, i: u64, result: WatchResult) needs { Native, std.sys.Random } {
@@ -126,27 +126,36 @@ fn watch_emit(mut t: WatchTick, mut r: WatchReader, i: u64, result: WatchResult)
     }
 }
 
-priv fn watch_commit(mut p: WatchPosition, r: WatchReader, input: WatchInput) {
+priv fn watch_commit(mut p: WatchPosition, mut r: WatchReader, input: WatchInput) {
     // Of a journal the offset only says that its start was found.
     if input.file!="" { p.offset=r.complete }
     p.cursor=r.cursor.clone()
+    // A restart replays everything after this cursor, including missing messages.
+    watch_loss(mut p,r.missing)
+    r.missing=0
 }
 
 // The committed boundary lags the read head by the unfinished frame and partial line.
 fn watch_line(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, idle: bool) needs { Native, std.sys.Random, std.sys.Clock } {
-    let end = if idle || r.oversize { 0u64 } else { r.bytes.len() }
-    let result = watch_parse(input,r.frame,r.bytes.view_of()[0..end],!idle && r.oversize,idle).clone()
-    watch_emit(mut t,mut r,i,result)
-    r.frame=move result.step.frame
-    if r.frame.kind!="" && r.frame.lines==1 { watch_commit(mut t.state.positions[i],r,input) }
+    let line = if idle { LogLine {} } else if r.oversize { LogLine { lost:true } }
+        else { watch_record(input,r.bytes.view_of()).clone() }
+    // A missing detail ends a panic or traceback, even on a later fragment.
+    let gap = one(line.kind,"missing fragment")
+    if line.kind=="missing" { r.missing=watch_total(r.missing,1) }
+    if line.kind!="unrelated" && (!gap || one(r.frame.kind,"panic trace chain end")) {
+        let result = watch_parse(input,r.frame,line,idle || gap)
+        watch_emit(mut t,mut r,i,result)
+        r.frame=move result.step.frame
+        if r.frame.lines==1 { watch_commit(mut t.state.positions[i],mut r,input) }
+        if !idle { r.idle=std.sys.Clock.now() }
+    }
     if !idle {
         r.complete=r.at
-        if input.file=="" && watch_cursor(result.cursor) { r.cursor=move result.cursor }
-        r.idle=std.sys.Clock.now()
+        if input.file=="" && watch_cursor(line.cursor) { r.cursor=move line.cursor }
         r.bytes.clear()
         r.oversize=false
     }
-    if r.frame.kind=="" { watch_commit(mut t.state.positions[i],r,input) }
+    if r.frame.kind=="" { watch_commit(mut t.state.positions[i],mut r,input) }
     t.dirty=true
 }
 
@@ -162,6 +171,7 @@ fn watch_chunk(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, 
         watch_line(mut t,mut r,i,input,false)
         start=end+1
     }
+    watch_idle(mut t,mut r,i,input,false)
 }
 
 fn watch_idle(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput, flush: bool) needs { Native, std.sys.Random, std.sys.Clock } {
@@ -196,12 +206,18 @@ fn follow_fd(mut r: WatchReader, move fd: std.os.Fd, offset: u64) needs { std.sy
     r.complete=offset
 }
 
-fn watch_open(mut p: WatchPosition, mut r: WatchReader, path: str) -> bool needs { std.sys.Host } {
+fn watch_open(mut p: WatchPosition, mut r: WatchReader, input: WatchInput) -> bool needs { std.sys.Host } {
+    let path = input.file
     let .Some(fd) = regular_log(path) else { return false }
     let saved = LogPosition { identity: LogIdentity { device: p.device, inode: p.inode }, offset: p.offset }
     let info = std.sys.Fs.stat_fd(fd) ?? { std.sys.Fs.close_quiet(move fd); return false }
     let decision = log_resume(saved,file_id(info))
-    if decision.rotated {
+    // A scheduled download is one growing file even across atomic renames.
+    // Keep the committed byte position, including after a watcher restart.
+    if input.snapshot && p.inode!=0 && !r.check {
+        if info.len<p.offset { std.sys.Fs.close_quiet(move fd); return false }
+        decision.offset=p.offset
+    } else if decision.rotated && !input.snapshot {
         let match_fd = rotated_file(path,saved) ?? { std.sys.Fs.close_quiet(move fd); return false }
         if move match_fd is .Some(old) {
             std.sys.Fs.close_quiet(move fd)
@@ -220,7 +236,7 @@ fn watch_open(mut p: WatchPosition, mut r: WatchReader, path: str) -> bool needs
 
 fn file_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) -> bool needs { std.sys.Host, Native } {
     if r.fd is .None {
-        if !watch_open(mut t.state.positions[i],mut r,input.file) { return false }
+        if !watch_open(mut t.state.positions[i],mut r,input) { return false }
         t.dirty=true
     }
     let data = std.bytes.Bytes.new()
@@ -228,6 +244,7 @@ fn file_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) ->
     let info = std.sys.Fs.stat_fd(fd) ?? return false
     // A preview is finite even while a writer is appending.
     if r.check && r.at==0 { r.end=info.len }
+    if info.len<r.at && input.snapshot { watch_close(mut r); return false }
     if info.len<r.at {
         watch_idle(mut t,mut r,i,input,true)
         r.at=0
@@ -253,10 +270,12 @@ fn file_poll(mut t: WatchTick, mut r: WatchReader, i: u64, input: WatchInput) ->
         let opened = std.sys.Fs.stat_fd(next) ?? { std.sys.Fs.close_quiet(move next); return false }
         watch_idle(mut t,mut r,i,input,true)
         watch_close(mut r)
-        follow_fd(mut r,move next,0)
+        let offset = if input.snapshot && !r.check { t.state.positions[i].offset } else { 0u64 }
+        if opened.len<offset { std.sys.Fs.close_quiet(move next); return false }
+        follow_fd(mut r,move next,offset)
         t.state.positions[i].device=opened.dev
         t.state.positions[i].inode=opened.inode
-        t.state.positions[i].offset=0
+        t.state.positions[i].offset=offset
         t.dirty=true
         t.busy=true
     }

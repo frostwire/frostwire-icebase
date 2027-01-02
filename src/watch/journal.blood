@@ -6,6 +6,9 @@ priv struct LogFields {
     cursor: str = ""
     priority: str = ""
     journal: bool = false
+    container: str = "", transport: str = "", unit: str = "", command: str = ""
+    short_id: str = "", omitted: bool = false
+    tagged: bool = false, partial: bool = false, first: bool = false
     body: str = ""
     root: RustFields = RustFields {}
     nested: RustFields = RustFields {}
@@ -47,6 +50,11 @@ priv fn log_value(mut input: std.json.Pull, mut fields: LogFields, depth: u64, s
         if fields.members>128 || !seen.insert(key.clone()) { return false }
         if scope=="root" && one(key,"MESSAGE PRIORITY __CURSOR") { fields.journal=true }
         let kind = input.peek_kind()?
+        if scope=="root" && key=="CONTAINER_ID_FULL" { fields.tagged=true }
+        if scope=="root" && one(key,"CONTAINER_PARTIAL_MESSAGE CONTAINER_PARTIAL_ID CONTAINER_PARTIAL_ORDINAL CONTAINER_PARTIAL_LAST") {
+            fields.partial=true
+        }
+        if scope=="root" && key=="MESSAGE" && kind==.Null { fields.omitted=true }
         if scope=="root" && key=="MESSAGE" && kind==.Array {
             let bytes = std.bytes.Bytes.new()
             input.enter_array()?
@@ -68,6 +76,12 @@ priv fn log_value(mut input: std.json.Pull, mut fields: LogFields, depth: u64, s
         if scope!="root" { continue }
         match key {
             "__CURSOR" => { if printable(value,1024) { fields.cursor=value } }
+            "CONTAINER_ID" => { fields.short_id=value }
+            "CONTAINER_ID_FULL" => { fields.container=value }
+            "CONTAINER_PARTIAL_ORDINAL" => { fields.first=value=="1" }
+            "_TRANSPORT" => { fields.transport=value }
+            "_SYSTEMD_UNIT" => { fields.unit=value }
+            "_COMM" => { fields.command=value }
             "PRIORITY" => { fields.priority=value }
             "MESSAGE" => { fields.body=value }
             _ => rust_field(mut fields.root,key,value)
@@ -76,13 +90,62 @@ priv fn log_value(mut input: std.json.Pull, mut fields: LogFields, depth: u64, s
     true
 }
 
-fn log_json(source: str, raw: [u8], envelope: bool) -> LogLine {
+priv fn journal_fields(raw: [u8]) -> Option<LogFields> {
     let input = std.json.Pull.with_surrogates(raw,.Reject)
     let f = LogFields {}
     try {
-        if input.peek_kind()?!=.Object || !log_value(mut input,mut f,1,"root")? || !input.at_end() { return LogLine {} }
-    } catch { std.json.Bad { .. } => return LogLine {} }
+        if input.peek_kind()?!=.Object || !log_value(mut input,mut f,1,"root")? || !input.at_end() { return .None }
+    } catch { std.json.Bad { .. } => return .None }
+    .Some(move f)
+}
+
+fn watch_record(settings: WatchInput, raw: [u8]) -> LogLine {
+    if settings.source!="docker" { return log_line(settings.source,raw) }
+    let text = std.text.from_utf8_lossy(raw)
+    let f = journal_fields(std.bytes.of_str(text)) ?? return LogLine {}
+    let line = docker_record(f,settings.container,settings.parser)
+    line.cursor=f.cursor
+    line
+}
+
+priv fn docker_record(f: LogFields, id: str, parser: str) -> LogLine {
+    let daemon = f.unit=="docker.service" && f.command=="dockerd"
+    if f.tagged {
+        if !daemon || f.container!=id || f.short_id.len()!=12 || !id.starts_with(f.short_id) { return LogLine { kind:"unrelated" } }
+        // Moby numbers from one. Even the last piece has metadata, so no stream state is needed.
+        if f.partial {
+            if f.first { return LogLine { kind:"missing" } }
+            return LogLine { kind:"fragment" }
+        }
+        if f.omitted { return LogLine { kind:"missing" } }
+        if f.body.contains("\n") { return LogLine {} }
+        let line = log_line(parser,std.bytes.of_str(f.body))
+        if line.event.source!="" { line.event.source="docker" }
+        return line
+    }
+    // Ignore other containers and unrelated host traffic even between stack frames.
+    let s = f.body
+    if f.transport=="kernel" && s.contains("oom-kill:")
+        && (s.contains("docker-$id.scope,") || s.contains("/docker/$id,")) {
+        return log_header("host","docker","error","Out of memory","")
+    }
+    if daemon
+        && (" $s ").contains(" container=$id ") {
+        if s.contains("Container failed to exit") && s.contains("using the force") {
+            return log_header("host","docker","error","Forced stop","")
+        }
+        if s.contains("container died") || s.contains("Container died") {
+            return log_header("host","docker","error","Container died","")
+        }
+    }
+    LogLine { kind:"unrelated" }
+}
+
+fn log_json(source: str, raw: [u8], envelope: bool) -> LogLine {
+    let f = journal_fields(raw) ?? return LogLine {}
     let result = LogLine { kind:"skip" }
+    // Never send container stderr through a second, less restrictive parser.
+    if envelope && f.tagged { return LogLine { kind:"unrelated", cursor:f.cursor.clone() } }
     if source=="journal" {
         if one(f.priority,"0 1 2 3 4") {
             let level = if f.priority=="4" { "warning" } else { "error" }

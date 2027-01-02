@@ -1,5 +1,12 @@
 namespace icebase
 
+// Only the database parser may keep a complete, validated MySQL code.
+fn log_template(source: str, message: str) -> str {
+    if one(source,"mysql docker") && message.len()==9 && message.starts_with("MY-")
+        && fits(message[3..9],6,DIGITS) { return message.clone() }
+    log_scrub(message)
+}
+
 // No input prefix is safe to cut before classification. A token may end in
 // an address or a path separator many bytes past the display boundary.
 fn log_scrub(message: str) -> str {

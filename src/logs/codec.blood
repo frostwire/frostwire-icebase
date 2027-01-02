@@ -42,6 +42,6 @@ priv fn read_log_batch(raw: [u8]) -> Option<LogBatch> fails { std.json.Bad } {
         || batch.count<1 || batch.count>LOG_MAX_COUNT { return .None }
     if seen.contains("location") && !log_location(batch.source,batch.location) { return .None }
     let words = batch.template
-    if seen.contains("template") && (words=="" || words.len()>200 || log_scrub(words)!=words) { return .None }
+    if seen.contains("template") && (words=="" || words.len()>200 || log_template(batch.source,words)!=words) { return .None }
     .Some(move batch)
 }
